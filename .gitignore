@@ -1,0 +1,8 @@
+.env
+.playwright_profile/
+*.db
+*.db-*
+*.db.bak*
+images/
+__pycache__/
+.pytest_cache/
