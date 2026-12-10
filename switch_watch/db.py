@@ -1,7 +1,8 @@
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from switch_watch.config import DB_NAME
+from switch_watch.config import DB_NAME, MIN_IMAGE_BYTES
 from switch_watch.ai import retrieval
 from switch_watch import state
 
@@ -38,12 +39,19 @@ CREATE TABLE IF NOT EXISTS games (
     publisher_id INTEGER,
     developer_id INTEGER,
     image_url TEXT,
-    image_local_path TEXT,
     raw_json_ld TEXT,
     raw_page_text TEXT,
     scraped_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (publisher_id) REFERENCES companies(id) ON DELETE SET NULL,
     FOREIGN KEY (developer_id) REFERENCES companies(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS game_images (
+    game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    source_url TEXT,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS platforms (
@@ -179,11 +187,72 @@ def ensure_schema_migrations(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE store_listings ADD COLUMN last_status TEXT NOT NULL DEFAULT 'not_found'")
 
 
+IMAGE_MIMES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+
+
+def save_game_image(conn: sqlite3.Connection, game_id: int, data: bytes, mime: str, source_url: str | None) -> None:
+    conn.execute(
+        """
+        INSERT INTO game_images (game_id, mime, data, source_url) VALUES (?, ?, ?, ?)
+        ON CONFLICT(game_id) DO UPDATE SET
+            mime = excluded.mime, data = excluded.data,
+            source_url = excluded.source_url, updated_at = CURRENT_TIMESTAMP
+        """,
+        (game_id, mime, data, source_url),
+    )
+    conn.commit()
+
+
+def has_game_image(conn: sqlite3.Connection, game_id: int) -> bool:
+    return conn.execute("SELECT 1 FROM game_images WHERE game_id = ?", (game_id,)).fetchone() is not None
+
+
+def load_game_image(conn: sqlite3.Connection, game_id: int) -> tuple[bytes, str] | None:
+    row = conn.execute("SELECT data, mime FROM game_images WHERE game_id = ?", (game_id,)).fetchone()
+    return (bytes(row[0]), row[1]) if row else None
+
+
+def migrate_images_to_db(conn: sqlite3.Connection, images_root: str = ".") -> int:
+    """Import images/ files into game_images, then drop games.image_local_path. Returns rows imported."""
+    if "image_local_path" not in {r[1] for r in conn.execute("PRAGMA table_info(games)")}:
+        return 0
+    conn.commit()
+    imported = 0
+    conn.execute("BEGIN")
+    try:
+        rows = conn.execute(
+            """
+            SELECT g.id, g.image_url, g.image_local_path FROM games g
+            WHERE g.image_local_path IS NOT NULL AND g.image_local_path != ''
+              AND NOT EXISTS (SELECT 1 FROM game_images gi WHERE gi.game_id = g.id)
+            """
+        ).fetchall()
+        for game_id, image_url, rel_path in rows:
+            path = os.path.join(images_root, rel_path)
+            if not os.path.isfile(path) or os.path.getsize(path) <= MIN_IMAGE_BYTES:
+                continue
+            with open(path, "rb") as f:
+                data = f.read()
+            mime = IMAGE_MIMES.get(os.path.splitext(path)[1].lower(), "image/jpeg")
+            conn.execute(
+                "INSERT INTO game_images (game_id, mime, data, source_url) VALUES (?, ?, ?, ?)",
+                (game_id, mime, data, image_url),
+            )
+            imported += 1
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("ALTER TABLE games DROP COLUMN image_local_path")
+    return imported
+
+
 def init_db(db_name: str = DB_NAME):
     with state.DB_LOCK:
         conn = get_db_connection(db_name)
         conn.executescript(SCHEMA_SQL)
         ensure_schema_migrations(conn)
+        migrate_images_to_db(conn)
         retrieval.ensure_ai_schema(conn)
         for name, cond, url in INITIAL_STORES:
             conn.execute(

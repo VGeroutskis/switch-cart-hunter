@@ -70,7 +70,6 @@ if _GROQ_API_KEY_EFFECTIVE:
 
 BASE_URL = "https://nswitchex.com"
 DB_NAME = "nswitchex_normalized.db"
-IMAGES_DIR = "images"
 USER_DATA_DIR = ".playwright_profile"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080

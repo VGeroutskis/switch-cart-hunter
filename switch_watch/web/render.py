@@ -1,7 +1,7 @@
 import html
 import json
 
-from switch_watch.config import DEFAULT_CACHE_TTL_SECONDS, DEFAULT_STORES_CHECKED, os
+from switch_watch.config import DEFAULT_CACHE_TTL_SECONDS, DEFAULT_STORES_CHECKED
 from switch_watch import db
 from switch_watch import state
 
@@ -120,7 +120,7 @@ def render_html(games: list[dict], all_stores: list[dict]) -> str:
         target_val = f"{g['target_price']}" if g["target_price"] is not None else ""
         notes_val = html.escape(g["notes"] or "")
 
-        img_src = f"/{g['image_local_path']}" if g["image_local_path"] and os.path.exists(g["image_local_path"]) else (g["image_url"] or "")
+        img_src = f"/img/{g['id']}" if g["has_image"] else (g["image_url"] or "")
 
         is_sw2_ed = "Switch 2 Edition" in platforms
         is_sw2 = "Switch 2" in platforms
