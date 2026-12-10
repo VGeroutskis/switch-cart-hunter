@@ -81,6 +81,7 @@ def extract_eur_prices(text: str, min_price: float = MIN_VALID_PRICE_EUR) -> lis
 
     number = r"(?:\d{1,3}(?:[.,\s]\d{3})+(?:[.,]\d{2})?|\d+(?:[.,]\d{1,2})?)"
     patterns = (
+        r"(?<![\d.,])(\d{1,3})\s(\d{2})\s*€",  # "150 00 €": cents rendered as <sup>
         rf"€\s*({number})",
         rf"({number})\s*€",
         rf"\bEUR\s*({number})",
@@ -90,10 +91,24 @@ def extract_eur_prices(text: str, min_price: float = MIN_VALID_PRICE_EUR) -> lis
     found = []
     for pattern in patterns:
         for match in re.finditer(pattern, text, re.IGNORECASE):
-            raw = match.group(1)
+            raw = ".".join(match.groups())
             price = _parse_localized_price(raw)
             if price is not None and min_price <= price <= MAX_VALID_PRICE_EUR:
                 found.append(round(price, 2))
 
     # Preserve order while removing duplicates caused by overlapping patterns.
     return list(dict.fromkeys(found))
+
+
+def verify_ai_price(ai_price: float | None, quote: str | None, detail_text: str) -> float | None:
+    """Accept the AI price only if it is a price in its quote and the quote is in the page text."""
+    if ai_price is None or not quote:
+        return None
+    if not any(abs(p - ai_price) <= 0.02 for p in extract_eur_prices(quote, min_price=MIN_VALID_PRICE_EUR)):
+        return None
+
+    def squash(s: str) -> str:
+        return " ".join(re.sub(r"[\W_]+", " ", normalize_text(s)).split())
+
+    q = squash(quote)
+    return ai_price if q and q in squash(detail_text) else None
