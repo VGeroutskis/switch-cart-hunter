@@ -7,7 +7,7 @@ from switch_watch.config import DEFAULT_AUTO_CATALOG, DEFAULT_AUTO_WATCH, DEFAUL
 DB_LOCK = threading.Lock()
 CATALOG_LOCK = threading.Lock()
 PRICES_LOCK = threading.Lock()
-FB_PROFILE_LOCK = threading.Lock()
+PROFILE_LOCK = threading.Lock()  # one worker thread at a time in the persistent browser profile
 STATE_LOCK = threading.Lock()
 # Run-local circuit breaker: do not retry a marketplace for other games after an access wall.
 _RUN_BLOCKED_STORES = set()

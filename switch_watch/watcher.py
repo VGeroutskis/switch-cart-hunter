@@ -13,6 +13,7 @@ from switch_watch import catalog
 from switch_watch import db
 from switch_watch import state
 from switch_watch.stores import search
+from switch_watch.stores.specs import STORE_SPECS
 from switch_watch import text
 
 # Display-currency preference (not a bypass): keeps Amazon.de prices in EUR.
@@ -91,9 +92,14 @@ def save_store_result(game: dict, store: dict, best: dict | None, status_code: s
         conn.close()
 
 
+def needs_profile(store_name: str) -> bool:
+    spec = STORE_SPECS.get(store_name)
+    return bool(spec and spec.use_profile)
+
+
 def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
-    regular_tasks = [(g, st) for g, st in chunk if st["name"] != "Facebook Marketplace"]
-    fb_tasks = [(g, st) for g, st in chunk if st["name"] == "Facebook Marketplace"]
+    regular_tasks = [(g, st) for g, st in chunk if not needs_profile(st["name"])]
+    profile_tasks = [(g, st) for g, st in chunk if needs_profile(st["name"])]
 
     if regular_tasks:
         with models.sync_playwright() as p:
@@ -121,8 +127,8 @@ def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
                 context.close()
                 browser.close()
 
-    if fb_tasks:
-        with state.FB_PROFILE_LOCK:
+    if profile_tasks:
+        with state.PROFILE_LOCK:
             with models.sync_playwright() as p:
                 context = p.chromium.launch_persistent_context(
                     user_data_dir=USER_DATA_DIR,
@@ -132,16 +138,16 @@ def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
                 )
                 page = context.pages[0] if context.pages else context.new_page()
                 try:
-                    for game, store in fb_tasks:
+                    for game, store in profile_tasks:
                         task_started = time.monotonic()
                         try:
                             best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"])
                             save_store_result(game, store, best, st_code)
                         except Exception as e:
-                            print(f"  [!] Σφάλμα στο {game['title']} (Facebook Marketplace): {e}")
+                            print(f"  [!] Σφάλμα στο {game['title']} ({store['name']}): {e}")
                             save_store_result(game, store, None, "error")
                         finally:
-                            print(f"  [Timing] Facebook Marketplace | {game['title'][:55]} | {time.monotonic() - task_started:.1f}s")
+                            print(f"  [Timing] {store['name']} | {game['title'][:55]} | {time.monotonic() - task_started:.1f}s")
                             state.step_progress()
                 finally:
                     context.close()
@@ -156,12 +162,12 @@ def check_pair(game_title: str, store_name: str, visible: bool) -> int:
         print(f"Δεν βρέθηκε {'παιχνίδι' if not game else 'κατάστημα'}: {game_title if not game else store_name}", file=sys.stderr)
         return 2
 
-    fb = store["name"] == "Facebook Marketplace"
+    profile = needs_profile(store["name"])
     try:
-        with state.FB_PROFILE_LOCK if fb else contextlib.nullcontext():  # same setup as worker_scan_chunk
+        with state.PROFILE_LOCK if profile else contextlib.nullcontext():  # same setup as worker_scan_chunk
             with models.sync_playwright() as p:
                 browser = None
-                if fb:
+                if profile:
                     context = p.chromium.launch_persistent_context(
                         user_data_dir=USER_DATA_DIR,
                         headless=not visible,

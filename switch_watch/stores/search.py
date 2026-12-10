@@ -69,12 +69,28 @@ def choose_best(candidates: list[Candidate], inspect: Callable[[Candidate], Insp
     return None, ("error" if errored else "not_found")
 
 
+def await_auto_challenge(page, store_name: str, timeout_ms: int = 15000) -> bool:
+    """Let a self-completing interstitial ("Just a moment...") finish, as a normal browser would.
+
+    One bounded wait, no interaction: if it does not clear, the access-wall check reports `error`.
+    """
+    try:
+        if not page.title().strip().lower().startswith("just a moment"):
+            return True
+        page.wait_for_function("() => !document.title.toLowerCase().startsWith('just a moment')", timeout=timeout_ms)
+        return True
+    except Exception:
+        print(f"  [Parser:{store_name}] Browser check did not complete within {timeout_ms // 1000}s.")
+        return False
+
+
 def _goto_resilient(page, url: str, timeout_ms: int, store_name: str, purpose: str) -> bool:
     """Retry transient navigation failures; never attempts to defeat access controls."""
     last_error = None
     for attempt in range(1, 4):
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            await_auto_challenge(page, store_name)
             return True
         except Exception as exc:
             last_error = exc
@@ -106,6 +122,7 @@ def _goto_resilient(page, url: str, timeout_ms: int, store_name: str, purpose: s
             page.wait_for_load_state("domcontentloaded", timeout=min(timeout_ms, 7000))
         except Exception:
             pass
+        await_auto_challenge(page, store_name)
         return True
     except Exception as exc:
         last_error = exc
