@@ -1,4 +1,3 @@
-from switch_watch import watcher
 from switch_watch.stores import search
 
 
@@ -34,10 +33,3 @@ def test_normal_page_does_not_wait():
     page = FakePage("Super Mario Bros. Wonder - Skroutz.gr")
     assert search.await_auto_challenge(page, "Skroutz") is True
     assert page.waits == []
-
-
-def test_profile_stores():
-    assert watcher.needs_profile("Skroutz")
-    assert watcher.needs_profile("Facebook Marketplace")
-    assert not watcher.needs_profile("Amazon.de")
-    assert not watcher.needs_profile("Vinted")

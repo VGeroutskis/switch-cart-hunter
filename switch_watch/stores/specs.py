@@ -11,14 +11,12 @@ class StoreSpec:
     form_search: bool = False
     lowest_price_re: str | None = None  # cheapest-shop price in visible text; beats the featured-shop JSON-LD
     ai_price_allowed: bool = True  # False: only a code-extracted price may be saved
-    use_profile: bool = False  # run in the persistent browser profile (its cookies), one at a time
 
 
 _SPECS = (
     StoreSpec(
         "Skroutz", "https://www.skroutz.gr/search?keyphrase={query}", r"^/s/\d+/", False,
         lowest_price_re=r"από\s+(\d{1,3}(?:\.\d{3})*,\d{2})\s*€\s+σε\s+\d+\s+καταστήματα",
-        use_profile=True,  # the profile keeps the Cloudflare clearance cookie; fresh contexts get challenged
     ),
     # BestPrice / Xe.gr: listing pattern unconfirmed (access walls), None -> AI discovery fallback.
     StoreSpec("BestPrice", "https://www.bestprice.gr/search?q={query}", None, False),
@@ -40,7 +38,7 @@ _SPECS = (
     StoreSpec(
         "Facebook Marketplace",
         "https://www.facebook.com/marketplace/category/search/?query={query}",
-        r"^/marketplace/item/\d+", True, use_profile=True,
+        r"^/marketplace/item/\d+", True,
     ),
     StoreSpec(
         "Car.gr",
