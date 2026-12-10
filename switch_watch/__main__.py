@@ -36,7 +36,8 @@ def main():
         state.RUNTIME_STATE["auto_catalog_enabled"] = args.auto_catalog
         state.RUNTIME_STATE["cache_ttl_seconds"] = max(0, int(args.cache_ttl))
 
-    db.init_db(DB_NAME)
+    if not args.check_game:  # the live check is write-free: no migration or index rebuild
+        db.init_db(DB_NAME)
     providers.load_ai_runtime_settings()
 
 

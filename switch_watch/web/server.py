@@ -55,15 +55,15 @@ class CollectionHandler(BaseHTTPRequestHandler):
             return
 
         if path.startswith("/img/"):
-            try:
-                game_id = int(path[len("/img/"):])
-            except ValueError:
-                self.send_error(404)
-                return
+            img = None
             with state.DB_LOCK:
                 conn = db.get_db_connection()
-                img = db.load_game_image(conn, game_id)
-                conn.close()
+                try:
+                    img = db.load_game_image(conn, int(path[len("/img/"):]))
+                except (ValueError, OverflowError):  # not an int, or beyond SQLite's int64
+                    pass
+                finally:
+                    conn.close()
             if not img:
                 self.send_error(404)
                 return

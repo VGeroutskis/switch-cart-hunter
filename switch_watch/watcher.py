@@ -1,3 +1,4 @@
+import contextlib
 import sys
 import threading
 import time
@@ -13,6 +14,9 @@ from switch_watch import db
 from switch_watch import state
 from switch_watch.stores import search
 from switch_watch import text
+
+# Display-currency preference (not a bypass): keeps Amazon.de prices in EUR.
+AMAZON_EUR_COOKIE = [{"name": "i18n-prefs", "value": "EUR", "domain": ".amazon.de", "path": "/"}]
 
 def save_store_result(game: dict, store: dict, best: dict | None, status_code: str = "not_found"):
     store_id = store["id"]
@@ -98,6 +102,7 @@ def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
                 viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
                 user_agent=USER_AGENT,
             )
+            context.add_cookies(AMAZON_EUR_COOKIE)
             page = context.new_page()
             try:
                 for game, store in regular_tasks:
@@ -142,7 +147,7 @@ def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
                     context.close()
 
 def check_pair(game_title: str, store_name: str, visible: bool) -> int:
-    """Run the pipeline for one pair using the persistent profile; never writes to the DB. Returns exit code."""
+    """Run the pipeline for one pair with the same browser setup as the scheduler; never writes to the DB. Returns exit code."""
     conn = db.get_db_connection()
     game = conn.execute("SELECT id, title FROM games WHERE title = ? COLLATE NOCASE", (game_title,)).fetchone()
     store = conn.execute("SELECT id, name, condition_type FROM stores WHERE name = ? COLLATE NOCASE", (store_name,)).fetchone()
@@ -151,19 +156,33 @@ def check_pair(game_title: str, store_name: str, visible: bool) -> int:
         print(f"Δεν βρέθηκε {'παιχνίδι' if not game else 'κατάστημα'}: {game_title if not game else store_name}", file=sys.stderr)
         return 2
 
-    with state.FB_PROFILE_LOCK:
-        with models.sync_playwright() as p:
-            context = p.chromium.launch_persistent_context(
-                user_data_dir=USER_DATA_DIR,
-                headless=not visible,
-                viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
-                user_agent=USER_AGENT,
-            )
-            page = context.pages[0] if context.pages else context.new_page()
-            try:
-                best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"], persist=False)
-            finally:
-                context.close()
+    fb = store["name"] == "Facebook Marketplace"
+    try:
+        with state.FB_PROFILE_LOCK if fb else contextlib.nullcontext():  # same setup as worker_scan_chunk
+            with models.sync_playwright() as p:
+                browser = None
+                if fb:
+                    context = p.chromium.launch_persistent_context(
+                        user_data_dir=USER_DATA_DIR,
+                        headless=not visible,
+                        viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
+                        user_agent=USER_AGENT,
+                    )
+                    page = context.pages[0] if context.pages else context.new_page()
+                else:
+                    browser = p.chromium.launch(headless=not visible)
+                    context = browser.new_context(viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT}, user_agent=USER_AGENT)
+                    context.add_cookies(AMAZON_EUR_COOKIE)
+                    page = context.new_page()
+                try:
+                    best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"], persist=False)
+                finally:
+                    context.close()
+                    if browser:
+                        browser.close()
+    except Exception as exc:
+        print(f"Live check failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
 
     price = f"{best['price']:.2f}" if best else "-"
     url = best["url"] if best else "-"

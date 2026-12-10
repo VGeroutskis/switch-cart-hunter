@@ -21,8 +21,10 @@ def download_image(page, conn, game_id: int, image_url: str | None) -> bool:
         if len(body) <= MIN_IMAGE_BYTES:
             return False
         mime = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-        if not mime.startswith("image/"):
-            mime = db.IMAGE_MIMES.get(os.path.splitext(urlparse(image_url).path)[1].lower(), "image/jpeg")
+        if mime not in db.IMAGE_MIMES.values():
+            mime = db.IMAGE_MIMES.get(os.path.splitext(urlparse(image_url).path)[1].lower())
+            if not mime:  # only jpeg/png/webp are stored
+                return False
         db.save_game_image(conn, game_id, body, mime, image_url)
         return True
     except Exception:

@@ -75,7 +75,7 @@ def test_img_route(old_db):
             assert r.status == 200 and r.read() == DATA
             assert r.headers["Content-Type"] == "image/jpeg"
             assert r.headers["Cache-Control"] == "max-age=86400"
-        for bad in ("/img/2", "/img/abc", "/images/x.jpg"):
+        for bad in ("/img/2", "/img/abc", "/img/99999999999999999999", "/images/x.jpg"):
             with pytest.raises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(base + bad)
             assert e.value.code == 404
