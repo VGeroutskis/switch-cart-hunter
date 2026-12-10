@@ -122,7 +122,7 @@ def fetch_games_with_stores(game_ids: list[int] | None = None) -> list[dict]:
                 g.status AS release_status,
                 g.release_date,
                 g.metascore,
-                g.image_local_path,
+                EXISTS(SELECT 1 FROM game_images gi WHERE gi.game_id = g.id) AS has_image,
                 g.image_url,
                 dev.name AS developer,
                 pub.name AS publisher,

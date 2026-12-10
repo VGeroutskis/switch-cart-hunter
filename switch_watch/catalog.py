@@ -4,33 +4,29 @@ import time
 from datetime import datetime
 from urllib.parse import urljoin, urlparse
 
-from switch_watch.config import BASE_URL, GAME_DETAIL_TIMEOUT_MS, IMAGES_DIR, IMAGE_DOWNLOAD_TIMEOUT_MS, MIN_IMAGE_BYTES, SCROLL_PAUSE_SEC, USER_AGENT, VIEWPORT_HEIGHT, VIEWPORT_WIDTH, os
+from switch_watch.config import BASE_URL, GAME_DETAIL_TIMEOUT_MS, IMAGE_DOWNLOAD_TIMEOUT_MS, MIN_IMAGE_BYTES, SCROLL_PAUSE_SEC, USER_AGENT, VIEWPORT_HEIGHT, VIEWPORT_WIDTH, os
 from switch_watch.ai import models
 from switch_watch import db
 from switch_watch import state
 from switch_watch import text
 
-def download_image(page, image_url: str | None, slug: str) -> str | None:
-    if not image_url:
-        return None
-    os.makedirs(IMAGES_DIR, exist_ok=True)
-    ext = os.path.splitext(urlparse(image_url).path)[1].lower()
-    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
-        ext = ".jpg"
-    local_path = os.path.join(IMAGES_DIR, f"{slug}{ext}")
-
-    if os.path.exists(local_path) and os.path.getsize(local_path) > MIN_IMAGE_BYTES:
-        return local_path
-
+def download_image(page, conn, game_id: int, image_url: str | None) -> bool:
+    if not image_url or db.has_game_image(conn, game_id):
+        return False
     try:
         resp = page.request.get(image_url, timeout=IMAGE_DOWNLOAD_TIMEOUT_MS)
-        if resp.ok:
-            with open(local_path, "wb") as f:
-                f.write(resp.body())
-            return local_path
+        if not resp.ok:
+            return False
+        body = resp.body()
+        if len(body) <= MIN_IMAGE_BYTES:
+            return False
+        mime = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if not mime.startswith("image/"):
+            mime = db.IMAGE_MIMES.get(os.path.splitext(urlparse(image_url).path)[1].lower(), "image/jpeg")
+        db.save_game_image(conn, game_id, body, mime, image_url)
+        return True
     except Exception:
-        pass
-    return None
+        return False
 
 
 def auto_scroll(page):
@@ -150,8 +146,6 @@ def parse_and_save_game(page, base_info: dict):
         if og_img and og_img.get("content"):
             image_url = urljoin(BASE_URL, og_img["content"])
 
-    local_image = download_image(page, image_url, base_info["slug"])
-
     known_labels = {
         "Developer", "Editions", "Publisher", "Genre", "Tags",
         "Local players", "Online players", "Edition", "Size",
@@ -211,9 +205,9 @@ def parse_and_save_game(page, base_info: dict):
                 size_mb, local_players, online_players,
                 playtime_main_hours, playtime_main_sides_hours,
                 playtime_completionist_hours, playtime_all_styles_hours,
-                publisher_id, developer_id, image_url, image_local_path,
+                publisher_id, developer_id, image_url,
                 raw_json_ld, raw_page_text
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(slug) DO UPDATE SET
                 title = excluded.title,
                 status = excluded.status,
@@ -230,7 +224,6 @@ def parse_and_save_game(page, base_info: dict):
                 publisher_id = COALESCE(excluded.publisher_id, games.publisher_id),
                 developer_id = COALESCE(excluded.developer_id, games.developer_id),
                 image_url = COALESCE(excluded.image_url, games.image_url),
-                image_local_path = COALESCE(excluded.image_local_path, games.image_local_path),
                 raw_json_ld = excluded.raw_json_ld,
                 raw_page_text = excluded.raw_page_text,
                 scraped_at = CURRENT_TIMESTAMP
@@ -253,7 +246,6 @@ def parse_and_save_game(page, base_info: dict):
                 pub_id,
                 dev_id,
                 image_url,
-                local_image,
                 json.dumps(json_ld_data, ensure_ascii=False) if json_ld_data else None,
                 full_text,
             ),
@@ -320,6 +312,13 @@ def parse_and_save_game(page, base_info: dict):
 
         conn.commit()
         conn.close()
+
+    # Network download stays outside DB_LOCK; SQLite's busy timeout covers the short write.
+    img_conn = db.get_db_connection()
+    try:
+        download_image(page, img_conn, game_id, image_url)
+    finally:
+        img_conn.close()
 
 
 def worker_scrape_catalog_chunk(chunk: list[dict], visible: bool):

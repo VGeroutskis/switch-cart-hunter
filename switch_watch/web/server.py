@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import unquote, urlparse
 
-from switch_watch.config import DEFAULT_AI_MODELS, DEFAULT_CATALOG_HOURS, DEFAULT_HOST, DEFAULT_PORT, DEFAULT_PRICE_MINUTES, DEFAULT_VISIBLE, DEFAULT_WORKERS, IMAGES_DIR, os
+from switch_watch.config import DEFAULT_AI_MODELS, DEFAULT_CATALOG_HOURS, DEFAULT_HOST, DEFAULT_PORT, DEFAULT_PRICE_MINUTES, DEFAULT_VISIBLE, DEFAULT_WORKERS, os
 from switch_watch.ai import evals
 from switch_watch.ai import providers
 from switch_watch.ai import retrieval
@@ -54,24 +54,26 @@ class CollectionHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
-        if path.startswith(f"/{IMAGES_DIR}/"):
-            base_dir = os.path.realpath(IMAGES_DIR)
-            candidate_path = os.path.realpath(os.path.join(base_dir, path[len(f"/{IMAGES_DIR}/"):]))
-            if os.path.commonpath([base_dir, candidate_path]) == base_dir and os.path.isfile(candidate_path):
-                ext = os.path.splitext(candidate_path)[1].lower()
-                mime = {
-                    ".jpg": "image/jpeg",
-                    ".jpeg": "image/jpeg",
-                    ".png": "image/png",
-                    ".webp": "image/webp",
-                }.get(ext, "application/octet-stream")
-                self.send_response(200)
-                self.send_header("Content-Type", mime)
-                self.end_headers()
-                with open(candidate_path, "rb") as f:
-                    self.wfile.write(f.read())
+        if path.startswith("/img/"):
+            try:
+                game_id = int(path[len("/img/"):])
+            except ValueError:
+                self.send_error(404)
                 return
-            self.send_error(404)
+            with state.DB_LOCK:
+                conn = db.get_db_connection()
+                img = db.load_game_image(conn, game_id)
+                conn.close()
+            if not img:
+                self.send_error(404)
+                return
+            body, mime = img
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         if path == "/api/export.csv":
