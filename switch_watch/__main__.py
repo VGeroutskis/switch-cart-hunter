@@ -23,6 +23,7 @@ def main():
     parser.add_argument("--only-catalog", action="store_true", help="Εκτελεί μία φορά μόνο την ενημέρωση καταλόγου και τερματίζει")
     parser.add_argument("--run-ai-evals", action="store_true", help="Εκτελεί το regression evaluation suite του AI και τερματίζει")
     parser.add_argument("--fb-login", action="store_true", help="Ανοίγει browser για χειροκίνητο login στο Facebook Marketplace")
+    parser.add_argument("--profile-login", action="store_true", help="Ανοίγει browser με όλα τα καταστήματα για login / έλεγχο ασφαλείας από εσένα")
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS, help=f"Αριθμός παράλληλων workers (default: {DEFAULT_WORKERS})")
     parser.add_argument("--visible", action="store_true", default=DEFAULT_VISIBLE, help="Ανοίγει τα παράθυρα του browser (όχι headless)")
     parser.add_argument("--check-game", help="Τίτλος παιχνιδιού για live έλεγχο της ροής (χωρίς εγγραφή στη βάση)")
@@ -52,8 +53,9 @@ def main():
         evals.run_ai_eval_suite()
         return
 
-    if args.fb_login:
-        watcher.fb_login_flow()
+    if args.fb_login or args.profile_login:
+        urls = ["https://www.facebook.com/marketplace"] if args.fb_login else [url for _, _, url in db.INITIAL_STORES]
+        watcher.profile_login_flow(urls)
         return
 
     if args.only_catalog:

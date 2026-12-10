@@ -1,4 +1,7 @@
+import os
+import shutil
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -90,10 +93,25 @@ def save_store_result(game: dict, store: dict, best: dict | None, status_code: s
         conn.close()
 
 
-def _open_profile(p, visible: bool):
-    """The user's persistent browser profile (cookies, consent, cleared checks). Caller holds PROFILE_LOCK."""
+# Browser caches (~837 MB) and Chrome's lock files are not needed; everything else is copied,
+# including "Local State" (cookie encryption key) and the cookie DB, wherever Chromium keeps it.
+_PROFILE_SKIP = shutil.ignore_patterns(
+    "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "DawnWebGPUCache",
+    "Singleton*", "BrowserMetrics*", "*.pma",
+)
+
+
+def copy_profile(src: str, dst: str) -> None:
+    if os.path.isdir(src):
+        shutil.copytree(src, dst, ignore=_PROFILE_SKIP, symlinks=True)
+    else:
+        os.makedirs(dst)
+
+
+def _open_profile(p, visible: bool, user_data_dir: str = USER_DATA_DIR):
+    """A persistent browser profile (cookies, consent, cleared checks). The real one needs PROFILE_LOCK."""
     context = p.chromium.launch_persistent_context(
-        user_data_dir=USER_DATA_DIR,
+        user_data_dir=user_data_dir,
         headless=not visible,
         viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
         user_agent=USER_AGENT,
@@ -102,24 +120,40 @@ def _open_profile(p, visible: bool):
     return context, (context.pages[0] if context.pages else context.new_page())
 
 
+def _scan_tasks(p, user_data_dir: str, tasks: list[tuple[dict, dict]], visible: bool):
+    context, page = _open_profile(p, visible, user_data_dir)
+    try:
+        for game, store in tasks:
+            task_started = time.monotonic()
+            try:
+                best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"])
+                save_store_result(game, store, best, st_code)
+            except Exception as e:
+                print(f"  [!] Σφάλμα στο {game['title']} ({store['name']}): {e}")
+                save_store_result(game, store, None, "error")
+            finally:
+                print(f"  [Timing] {store['name']} | {game['title'][:55]} | {time.monotonic() - task_started:.1f}s")
+                state.step_progress()
+    finally:
+        context.close()
+
+
 def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
-    # One Chromium per profile directory: workers take turns, so store scans run one at a time.
-    with state.PROFILE_LOCK, models.sync_playwright() as p:
-        context, page = _open_profile(p, visible)
-        try:
-            for game, store in chunk:
-                task_started = time.monotonic()
-                try:
-                    best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"])
-                    save_store_result(game, store, best, st_code)
-                except Exception as e:
-                    print(f"  [!] Σφάλμα στο {game['title']} ({store['name']}): {e}")
-                    save_store_result(game, store, None, "error")
-                finally:
-                    print(f"  [Timing] {store['name']} | {game['title'][:55]} | {time.monotonic() - task_started:.1f}s")
-                    state.step_progress()
-        finally:
-            context.close()
+    # Each worker scans from its own throwaway copy of the profile, so workers run in parallel.
+    # Facebook stays on the real profile, one at a time: a logged-in session should not run 10x at once,
+    # and the cookies it refreshes must be kept.
+    fb_tasks = [(g, st) for g, st in chunk if st["name"] == "Facebook Marketplace"]
+    tasks = [(g, st) for g, st in chunk if st["name"] != "Facebook Marketplace"]
+    if tasks:
+        with tempfile.TemporaryDirectory(prefix="switch-profile-") as tmp:
+            profile_copy = os.path.join(tmp, "profile")
+            with state.PROFILE_LOCK:  # nobody in this process has the real profile open while it is copied
+                copy_profile(USER_DATA_DIR, profile_copy)
+            with models.sync_playwright() as p:
+                _scan_tasks(p, profile_copy, tasks, visible)
+    if fb_tasks:
+        with state.PROFILE_LOCK, models.sync_playwright() as p:
+            _scan_tasks(p, USER_DATA_DIR, fb_tasks, visible)
 
 
 def check_pair(game_title: str, store_name: str, visible: bool) -> int:
@@ -492,16 +526,17 @@ def scheduler_loop(
         stop_event.wait(timeout=SCHEDULER_POLL_SEC)
 
 
-def fb_login_flow():
-    print("Άνοιγμα browser για σύνδεση στο Facebook Marketplace...")
+def profile_login_flow(urls: list[str]):
+    """Visible browser on the real profile, one tab per site: log in / pass checks yourself; cookies are saved on ENTER."""
+    print("Άνοιγμα browser με το profile σου...")
     with models.sync_playwright() as p:
-        context = p.chromium.launch_persistent_context(
-            user_data_dir=USER_DATA_DIR,
-            headless=False,
-            viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
-        )
-        page = context.pages[0] if context.pages else context.new_page()
-        page.goto("https://www.facebook.com/marketplace", wait_until="domcontentloaded")
-        input("\n>>> Κάνε login στο Facebook στον browser που άνοιξε και πάτα ENTER εδώ μόλις είσαι έτοιμος... ")
+        context, page = _open_profile(p, visible=True)  # same user agent as the scans: clearance cookies are tied to it
+        for i, url in enumerate(urls):
+            tab = page if i == 0 else context.new_page()
+            try:
+                tab.goto(url, wait_until="domcontentloaded", timeout=45000)
+            except Exception as exc:
+                print(f"  {url}: {type(exc).__name__}")
+        input("\n>>> Σε κάθε καρτέλα κάνε login ή πέρασε τον έλεγχο που σου ζητά, και πάτα ENTER εδώ όταν τελειώσεις... ")
         context.close()
-    print("Το Facebook session αποθηκεύτηκε επιτυχώς!")
+    print("Τα cookies αποθηκεύτηκαν στο profile.")
