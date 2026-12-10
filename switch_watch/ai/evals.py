@@ -1,8 +1,6 @@
 import json
-import re
 import threading
 
-from switch_watch.ai import listing
 from switch_watch.ai import models
 from switch_watch.ai import providers
 from switch_watch.ai import retrieval
@@ -48,7 +46,7 @@ def run_ai_eval_suite() -> dict:
         prompt = {"target_game":game_title,"marketplace":"EVAL_FIXTURE","listing_title":title,"detail_page_text":body_text,"price_specific_dom_evidence":[body_text],"deterministic_platform_check":"fixture: title/body explicitly identify Nintendo Switch 1","task":"Classify as an actual game for sale and extract the seller asking price in EUR. Quote the exact asking-price text, excluding shipping, totals and original prices."}
         out = providers._run_ai_agent_sync(providers._get_ai_agent("listing"), json.dumps(prompt, ensure_ascii=False))
         detail_quote = body_text
-        extracted = listing._verified_ai_price(out.model_dump(), detail_quote, [detail_quote])
+        extracted = text.verify_ai_price(out.price_eur, out.price_evidence, detail_quote)
         actual = f"{extracted:.2f}" if extracted is not None else "unknown"
         expected = next(c["expected"] for c in price_cases if c["title"] == title and c["body"] == body_text)
         name = next(c["name"] for c in price_cases if c["title"] == title and c["body"] == body_text)
@@ -86,28 +84,12 @@ def run_ai_eval_suite() -> dict:
         retrieval_results.append({"name":"retrieve_" + title[:70],"expected":title,"actual":next((item.get("title") for item in found if item.get("kind")=="product"),"not_found"),"passed":passed_case,"reason":"Exact catalog-title retrieval via FTS5/hybrid retrieval","suite":"retrieval"})
     results.extend(retrieval_results)
 
-    # Search-plan evaluation: every generated AI query must preserve a distinctive title token.
-    search_results = []
-    if providers.ai_is_enabled():
-        with state.DB_LOCK:
-            conn = db.get_db_connection()
-            search_sample = conn.execute("SELECT title FROM games ORDER BY title LIMIT 3").fetchall()
-            conn.close()
-        for row in search_sample:
-            title = row["title"]
-            queries = listing.generate_ai_search_queries(title)
-            anchors = [t for t in re.findall(r"[a-z0-9]+", text.normalize_text(title)) if len(t)>3 and t not in {"legend","nintendo","switch","edition","game"}]
-            passed_case = bool(queries) and all(any(token in text.normalize_text(q) for token in anchors) for q in queries)
-            search_results.append({"name":"search_plan_" + title[:70],"expected":"queries preserve game identity","actual":queries,"passed":passed_case,"reason":"AI search queries retain a distinctive game-title token","suite":"search"})
-        results.extend(search_results)
-
     cls_results = [r for r in results if r["suite"] == "classification"]
     price_results = [r for r in results if r["suite"] == "price"]
     retrieval_passed = sum(1 for r in retrieval_results if r["passed"])
-    search_passed = sum(1 for r in search_results if r["passed"])
     cls_passed = sum(1 for r in cls_results if r["passed"])
     price_passed = sum(1 for r in price_results if r["passed"])
-    total, passed = len(results), cls_passed + price_passed + retrieval_passed + search_passed
+    total, passed = len(results), cls_passed + price_passed + retrieval_passed
     accuracy = round(passed / total, 4) if total else 0.0
     summary = {
         "classification_total":len(cls_results), "classification_passed":cls_passed,
@@ -116,8 +98,6 @@ def run_ai_eval_suite() -> dict:
         "price_accuracy":round(price_passed / len(price_results),4) if price_results else 0.0,
         "retrieval_total":len(retrieval_results), "retrieval_passed":retrieval_passed,
         "retrieval_accuracy":round(retrieval_passed / len(retrieval_results),4) if retrieval_results else None,
-        "search_plan_total":len(search_results), "search_plan_passed":search_passed,
-        "search_plan_accuracy":round(search_passed / len(search_results),4) if search_results else None,
         "total":total,"passed":passed,"accuracy":accuracy,
     }
     with state.DB_LOCK:

@@ -105,13 +105,12 @@ MIN_IMAGE_BYTES = 1000
 MIN_VALID_PRICE_EUR = 8.0
 MAX_VALID_PRICE_EUR = 250.0
 MAX_LISTING_TITLE_LEN = 120
-MAX_BODY_CHECKS_PER_STORE = 8
-AI_MAX_DETAIL_ANALYSES_PER_STORE = 3  # Bound expensive detail-page verification across providers.
+MAX_DETAIL_CHECKS = 5  # Detail pages (and AI calls) per store; cheapest accepted of these wins.
 # Keep structured replies below common free-tier output-token/minute limits (e.g. Groq 1,000 OTPM).
 try:
     AI_MAX_OUTPUT_TOKENS = max(350, min(900, int(os.getenv("SWITCH_AI_MAX_OUTPUT_TOKENS", "650"))))
 except (TypeError, ValueError):
     AI_MAX_OUTPUT_TOKENS = 650
-AI_DISCOVERY_MAX_LINKS = 32
+AI_DISCOVERY_MAX_LINKS = 40
 AI_DISCOVERY_VISIBLE_TEXT_CHARS = 3000
 AI_DISCOVERY_CONTEXT_CHARS = 150

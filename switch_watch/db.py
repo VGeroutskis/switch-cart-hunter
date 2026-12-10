@@ -166,11 +166,6 @@ INITIAL_STORES = [
     ("eBay.de", "Used", "https://www.ebay.de"),
 ]
 
-GENERAL_MARKETPLACES = {
-    "Skroutz", "BestPrice", "Amazon.de", "Vendora", "Insomnia",
-    "Vinted", "Facebook Marketplace", "Car.gr", "Xe.gr", "eBay.de"
-}
-
 
 def get_db_connection(db_name: str | None = None) -> sqlite3.Connection:
     target_db = db_name or DB_NAME

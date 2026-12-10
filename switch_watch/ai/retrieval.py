@@ -23,6 +23,7 @@ def _fts_query(text: str) -> str:
 
 def ensure_ai_schema(conn: sqlite3.Connection):
     conn.executescript("""
+    DROP TABLE IF EXISTS ai_search_cache;
     CREATE TABLE IF NOT EXISTS ai_listing_evidence (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         game_id INTEGER,
@@ -43,11 +44,6 @@ def ensure_ai_schema(conn: sqlite3.Connection):
         checked_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_ai_evidence_game ON ai_listing_evidence(game_title, checked_at);
-    CREATE TABLE IF NOT EXISTS ai_search_cache (
-        cache_key TEXT PRIMARY KEY,
-        queries_json TEXT NOT NULL,
-        created_at TEXT DEFAULT CURRENT_TIMESTAMP
-    );
     CREATE TABLE IF NOT EXISTS ai_eval_runs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         model TEXT NOT NULL,

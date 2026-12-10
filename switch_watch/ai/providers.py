@@ -34,9 +34,6 @@ _AI_AGENTS = {}
 
 
 _LOGFIRE_CONFIGURED = False
-_AI_SEARCH_CACHE = {}
-_AI_SEARCH_LOCK = threading.RLock()
-_AI_SEARCH_KEY_LOCKS = {}
 _AI_DISCOVERY_NEXT_PAGES = {}
 _AI_DISCOVERY_PAGE_LOCK = threading.RLock()
 _AI_CACHE_LOCK = threading.RLock()
@@ -283,9 +280,6 @@ def _agent_for_model(kind: str, model: str):
             if kind == "listing":
                 schema_type = models_mod.ListingAIResult
                 instructions = models_mod.AI_LISTING_INSTRUCTIONS
-            elif kind == "search":
-                schema_type = models_mod.SearchPlan
-                instructions = models_mod.AI_SEARCH_INSTRUCTIONS
             elif kind == "discovery":
                 schema_type = models_mod.DiscoveryResult
                 instructions = models_mod.AI_DISCOVERY_INSTRUCTIONS
@@ -445,6 +439,7 @@ def _run_ai_agent_sync(agent, prompt: str):
                 print(f"  [AI:Failover] {primary_model} unavailable; completed with {model}")
             return result
         except Exception as exc:
+            safe_detail = _safe_ai_exception_message(exc)
             message = str(exc)
             low = message.lower()
             is_rate = any(token in low for token in ("429", "rate limit", "ratelimit", "tokens per minute", "tpm", "tokens per day", "tpd", "quota", "resource_exhausted"))
