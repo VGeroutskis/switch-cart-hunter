@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import re
 import sqlite3
 import threading
@@ -16,6 +17,10 @@ from switch_watch import state
 from switch_watch import watcher
 from switch_watch.web import queries
 from switch_watch.web import render
+
+STATIC_DIR = Path(__file__).parent / "static"
+STATIC_TYPES = {"app.css": "text/css; charset=utf-8", "app.js": "application/javascript; charset=utf-8"}
+
 
 class CollectionHandler(BaseHTTPRequestHandler):
     workers = DEFAULT_WORKERS
@@ -35,6 +40,19 @@ class CollectionHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
+
+        if path.startswith("/static/"):
+            name = path[len("/static/"):]
+            if name not in STATIC_TYPES:
+                self.send_error(404)
+                return
+            body = (STATIC_DIR / name).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", STATIC_TYPES[name])
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         if path.startswith(f"/{IMAGES_DIR}/"):
             base_dir = os.path.realpath(IMAGES_DIR)
