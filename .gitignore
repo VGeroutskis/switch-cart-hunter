@@ -7,3 +7,4 @@ images/
 __pycache__/
 .pytest_cache/
 tests/fixtures/raw/
+*.local
