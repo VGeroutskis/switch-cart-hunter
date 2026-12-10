@@ -1,4 +1,5 @@
 import argparse
+import sys
 
 from switch_watch.config import DB_NAME, DEFAULT_AUTO_CATALOG, DEFAULT_AUTO_WATCH, DEFAULT_CACHE_TTL_SECONDS, DEFAULT_CATALOG_HOURS, DEFAULT_HOST, DEFAULT_PORT, DEFAULT_PRICE_MINUTES, DEFAULT_VISIBLE, DEFAULT_WORKERS
 from switch_watch.ai import evals
@@ -24,7 +25,11 @@ def main():
     parser.add_argument("--fb-login", action="store_true", help="Ανοίγει browser για χειροκίνητο login στο Facebook Marketplace")
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS, help=f"Αριθμός παράλληλων workers (default: {DEFAULT_WORKERS})")
     parser.add_argument("--visible", action="store_true", default=DEFAULT_VISIBLE, help="Ανοίγει τα παράθυρα του browser (όχι headless)")
+    parser.add_argument("--check-game", help="Τίτλος παιχνιδιού για live έλεγχο της ροής (χωρίς εγγραφή στη βάση)")
+    parser.add_argument("--check-store", help="Κατάστημα για --check-game")
     args = parser.parse_args()
+    if bool(args.check_game) != bool(args.check_store):
+        parser.error("--check-game και --check-store πρέπει να δίνονται μαζί")
 
     with state.STATE_LOCK:
         state.RUNTIME_STATE["auto_watch_enabled"] = args.auto_watch
@@ -34,6 +39,12 @@ def main():
     db.init_db(DB_NAME)
     providers.load_ai_runtime_settings()
 
+
+    if args.check_game:
+        code = watcher.check_pair(args.check_game, args.check_store, args.visible)
+        if code:
+            sys.exit(code)
+        return
     if args.run_ai_evals:
         with providers.AI_CONFIG_LOCK:
             providers.AI_RUNTIME["enabled"] = True

@@ -1,3 +1,4 @@
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -139,6 +140,36 @@ def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
                             state.step_progress()
                 finally:
                     context.close()
+
+def check_pair(game_title: str, store_name: str, visible: bool) -> int:
+    """Run the pipeline for one pair using the persistent profile; never writes to the DB. Returns exit code."""
+    conn = db.get_db_connection()
+    game = conn.execute("SELECT id, title FROM games WHERE title = ? COLLATE NOCASE", (game_title,)).fetchone()
+    store = conn.execute("SELECT id, name, condition_type FROM stores WHERE name = ? COLLATE NOCASE", (store_name,)).fetchone()
+    conn.close()
+    if not game or not store:
+        print(f"Δεν βρέθηκε {'παιχνίδι' if not game else 'κατάστημα'}: {game_title if not game else store_name}", file=sys.stderr)
+        return 2
+
+    with state.FB_PROFILE_LOCK:
+        with models.sync_playwright() as p:
+            context = p.chromium.launch_persistent_context(
+                user_data_dir=USER_DATA_DIR,
+                headless=not visible,
+                viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
+                user_agent=USER_AGENT,
+            )
+            page = context.pages[0] if context.pages else context.new_page()
+            try:
+                best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"], persist=False)
+            finally:
+                context.close()
+
+    price = f"{best['price']:.2f}" if best else "-"
+    url = best["url"] if best else "-"
+    print(f"RESULT status={st_code} price={price} url={url}")
+    return 0
+
 
 
 def split_into_chunks(items: list, num_chunks: int) -> list[list]:
