@@ -9,15 +9,25 @@ class StoreSpec:
     append_platform: bool
     price_selectors: tuple[str, ...] = ()
     form_search: bool = False
+    lowest_price_re: str | None = None  # cheapest-shop price in visible text; beats the featured-shop JSON-LD
+    ai_price_allowed: bool = True  # False: only a code-extracted price may be saved
 
 
 _SPECS = (
-    StoreSpec("Skroutz", "https://www.skroutz.gr/search?keyphrase={query}", r"^/s/\d+/", False),
+    StoreSpec(
+        "Skroutz", "https://www.skroutz.gr/search?keyphrase={query}", r"^/s/\d+/", False,
+        lowest_price_re=r"από\s+(\d{1,3}(?:\.\d{3})*,\d{2})\s*€\s+σε\s+\d+\s+καταστήματα",
+    ),
     # BestPrice / Xe.gr: listing pattern unconfirmed (access walls), None -> AI discovery fallback.
     StoreSpec("BestPrice", "https://www.bestprice.gr/search?q={query}", None, False),
     StoreSpec(
         "Amazon.de", "https://www.amazon.de/s?k={query}&i=videogames", r"/dp/[A-Z0-9]{10}", False,
-        price_selectors=("#corePrice_feature_div .a-offscreen", ".a-price .a-offscreen"),
+        # Buy-box containers only: a page-wide .a-price also matches recommendation carousels.
+        price_selectors=(
+            "#corePrice_feature_div .a-offscreen", "#corePriceDisplay_desktop_feature_div .a-offscreen",
+            "#apex_desktop .a-offscreen",
+        ),
+        ai_price_allowed=False,  # no buy box = not offered for delivery; the page's other prices belong to other products
     ),
     StoreSpec("Vendora", "https://vendora.gr/items?q={query}", r"^/items/[a-z0-9]+/", True),
     StoreSpec(

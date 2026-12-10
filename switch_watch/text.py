@@ -80,24 +80,28 @@ def extract_eur_prices(text: str, min_price: float = MIN_VALID_PRICE_EUR) -> lis
         return []
 
     number = r"(?:\d{1,3}(?:[.,\s]\d{3})+(?:[.,]\d{2})?|\d+(?:[.,]\d{1,2})?)"
+    # Most specific first; a later pattern never re-reads text an earlier one consumed
+    # ("45 99 €" is 45.99, not also 99; "40,43 € 27" is 40.43, not also 27).
     patterns = (
         r"(?<![\d.,])(\d{1,3})\s(\d{2})\s*€",  # "150 00 €": cents rendered as <sup>
-        rf"€\s*({number})",
         rf"({number})\s*€",
-        rf"\bEUR\s*({number})",
         rf"({number})\s*EUR\b",
+        rf"€\s*({number})",
+        rf"\bEUR\s*({number})",
     )
 
-    found = []
+    found, spans = [], []
     for pattern in patterns:
         for match in re.finditer(pattern, text, re.IGNORECASE):
-            raw = ".".join(match.groups())
-            price = _parse_localized_price(raw)
+            if any(match.start() < e and s < match.end() for s, e in spans):
+                continue
+            spans.append(match.span())
+            price = _parse_localized_price(".".join(match.groups()))
             if price is not None and min_price <= price <= MAX_VALID_PRICE_EUR:
-                found.append(round(price, 2))
+                found.append((match.start(), round(price, 2)))
 
-    # Preserve order while removing duplicates caused by overlapping patterns.
-    return list(dict.fromkeys(found))
+    # Text order, duplicates removed.
+    return list(dict.fromkeys(p for _, p in sorted(found)))
 
 
 def verify_ai_price(ai_price: float | None, quote: str | None, detail_text: str) -> float | None:
@@ -111,4 +115,4 @@ def verify_ai_price(ai_price: float | None, quote: str | None, detail_text: str)
         return " ".join(re.sub(r"[\W_]+", " ", normalize_text(s)).split())
 
     q = squash(quote)
-    return ai_price if q and q in squash(detail_text) else None
+    return ai_price if q and f" {q} " in f" {squash(detail_text)} " else None

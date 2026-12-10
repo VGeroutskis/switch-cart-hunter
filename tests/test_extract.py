@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 from switch_watch.stores.extract import (
-    PriceFinding, build_queries, detail_price, extract_candidates, relevance,
+    PriceFinding, build_queries, canonical_url, detail_price, extract_candidates, relevance,
 )
 from switch_watch.stores.specs import STORE_SPECS
 
@@ -68,14 +68,47 @@ def test_sorted_by_card_price():
 
 
 def test_detail_price_per_store():
-    assert detail_price(load("Skroutz", "detail"), STORE_SPECS["Skroutz"]) == PriceFinding(55.0, "jsonld")
+    assert detail_price(load("Skroutz", "detail"), STORE_SPECS["Skroutz"]) == PriceFinding(49.99, "lowest")
     assert detail_price(load("Vendora", "detail"), STORE_SPECS["Vendora"]).price == 35.0
     assert detail_price(load("Insomnia", "detail"), STORE_SPECS["Insomnia"]).price == 75.0
-    assert detail_price(load("Amazon.de", "detail"), STORE_SPECS["Amazon.de"]) == PriceFinding(54.18, "selector")
+    # the fixture has no buy box; its only prices belong to carousel products
+    assert detail_price(load("Amazon.de", "detail"), STORE_SPECS["Amazon.de"]) is None
+
+
+def test_amazon_buybox_price_and_carousel_ignored():
+    spec = STORE_SPECS["Amazon.de"]
+    box = '<div id="corePrice_feature_div"><span class="a-offscreen">54,18€</span></div>'
+    carousel = '<div class="a-price"><span class="a-offscreen">19,99€</span></div>'
+    assert detail_price(box, spec) == PriceFinding(54.18, "selector")
+    assert detail_price(carousel, spec) is None
+    assert detail_price(carousel + box, spec) == PriceFinding(54.18, "selector")
 
 
 def test_detail_price_vinted_ron_ignored():
     assert detail_price(load("Vinted", "detail"), STORE_SPECS["Vinted"]) is None
+
+
+def test_canonical_url_amazon_dp_ref():
+    spec = STORE_SPECS["Amazon.de"]
+    assert canonical_url("https://www.amazon.de/dp/B0D7J3PC7H/ref=sr_1_1?x=1", spec) == "https://www.amazon.de/dp/B0D7J3PC7H"
+    assert canonical_url("https://www.amazon.de/Zelda-Slug/dp/B0D7J3PC7H/ref=sr_1_1", spec) == "https://www.amazon.de/dp/B0D7J3PC7H"
+
+
+def test_candidate_titles_clean_and_capped():
+    for store in BASE:
+        for x in cands(store):
+            assert x.title == x.title.strip() and not x.title.startswith(",") and len(x.title) <= 120
+
+
+def test_sequel_digit_not_ignored():
+    assert relevance("Xenoblade Chronicles 3", "Xenoblade Chronicles 2") < 1.0
+    assert relevance("Xenoblade Chronicles 3", "Xenoblade Chronicles 3") > relevance("Xenoblade Chronicles 3", "Xenoblade Chronicles 2")
+
+
+def test_card_price_is_first_in_text_order():
+    html = '<div><a href="/items/1-zelda-echoes-of-wisdom">The Legend of Zelda: Echoes of Wisdom</a> 37.84 €, 40.43 € 27</div>'
+    (c,) = extract_candidates(html, "https://www.vinted.gr", STORE_SPECS["Vinted"], GAME)
+    assert c.price == 37.84
 
 
 def test_build_queries_cleans_symbols():

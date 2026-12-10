@@ -9,6 +9,7 @@ from switch_watch.ai import providers
 from switch_watch.ai import retrieval
 from switch_watch.config import MAX_VALID_PRICE_EUR, MIN_VALID_PRICE_EUR
 from switch_watch.stores.extract import Candidate, PriceFinding, title_tokens
+from switch_watch.stores.specs import STORE_SPECS
 from switch_watch import db
 from switch_watch import state
 from switch_watch import text
@@ -54,13 +55,17 @@ def _is_accepted(r: dict) -> bool:
 def analyze_listing_with_ai(game_title: str, store_name: str, candidate: Candidate, html: str, code_price: PriceFinding | None, persist: bool = True) -> tuple[bool | None, float | None, dict | None]:
     """AI classifies the listing; the price comes from code when available. persist=False: no cache read, no DB writes."""
     if not providers.ai_is_enabled():
-        return True, None, None
+        return None, None, None
+    spec = STORE_SPECS.get(store_name)
+    if code_price is None and spec and not spec.ai_price_allowed:
+        print(f"  [AI:{store_name}] REJECT: no buy-box price on the page (not offered for delivery); AI price not accepted for this store.")
+        return False, None, None
     try:
         detail_text = _detail_text(models.BeautifulSoup(html, "html.parser"), candidate, game_title)
         url = candidate.url
         item = dataclasses.asdict(candidate)
         platform_slug_evidence = urlparse(url).path.replace("-", " ") if store_name == "Insomnia" else ""
-        body_hash = hashlib.sha256(("hybrid-v1\n" + game_title + "\n" + candidate.title + "\n" + detail_text).encode("utf-8", "ignore")).hexdigest()
+        body_hash = hashlib.sha256(("hybrid-v2\n" + game_title + "\n" + candidate.title + "\n" + detail_text).encode("utf-8", "ignore")).hexdigest()
 
         # Reuse an identical verified decision for the same listing body.
         cached = None

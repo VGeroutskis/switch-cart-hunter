@@ -6,9 +6,9 @@ from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
-from switch_watch.config import MAX_VALID_PRICE_EUR, MIN_VALID_PRICE_EUR
+from switch_watch.config import MAX_LISTING_TITLE_LEN, MAX_VALID_PRICE_EUR, MIN_VALID_PRICE_EUR
 from switch_watch.stores.specs import StoreSpec
-from switch_watch.text import _parse_localized_price, extract_eur_prices, normalize_text
+from switch_watch.text import _parse_localized_price, clean_listing_title, extract_eur_prices, normalize_text
 
 MIN_RELEVANCE = 0.6
 _STOPWORDS = frozenset("the of and a an nintendo switch edition game".split())
@@ -27,7 +27,7 @@ class Candidate:
 @dataclass(frozen=True)
 class PriceFinding:
     price: float
-    source: Literal["jsonld", "meta", "selector"]
+    source: Literal["lowest", "jsonld", "meta", "selector"]
 
 
 def _query(text: str, spec: StoreSpec) -> str:
@@ -46,7 +46,7 @@ def build_queries(game_title: str, spec: StoreSpec) -> list[str]:
 
 def title_tokens(game_title: str) -> list[str]:
     tokens = re.findall(r"[a-z0-9]+", normalize_text(game_title))
-    return list(dict.fromkeys(t for t in tokens if len(t) >= 2 and t not in _STOPWORDS))
+    return list(dict.fromkeys(t for t in tokens if (len(t) >= 2 or t.isdigit()) and t not in _STOPWORDS))
 
 
 def relevance(game_title: str, listing_title: str) -> float:
@@ -61,7 +61,7 @@ def canonical_url(url: str, spec: StoreSpec) -> str:
     parts = urlsplit(url)
     path = parts.path
     m = re.search(spec.listing_url_re, path) if spec.listing_url_re else None
-    if m and m.start():  # unanchored pattern (Amazon /dp/ASIN): drop the slug prefix and /ref=... suffix
+    if m and not spec.listing_url_re.startswith("^"):  # unanchored pattern (Amazon /dp/ASIN): drop the slug prefix and /ref=... suffix
         path = path[m.start():m.end()]
     return f"{parts.scheme}://{parts.netloc}{path}"
 
@@ -82,6 +82,7 @@ def extract_candidates(html: str, base_url: str, spec: StoreSpec, game_title: st
         title = max(texts, key=len) or next(
             (a.get("title") or a.get("aria-label") for a in group if a.get("title") or a.get("aria-label")), ""
         )
+        title = clean_listing_title(title)[:MAX_LISTING_TITLE_LEN]
         score = relevance(game_title, title)
         if score < MIN_RELEVANCE:
             continue
@@ -126,6 +127,9 @@ def _in_range(raw) -> float | None:
 
 def detail_price(html: str, spec: StoreSpec) -> PriceFinding | None:
     soup = BeautifulSoup(html, "html.parser")
+    if spec.lowest_price_re and (m := re.search(spec.lowest_price_re, soup.get_text(" ", strip=True))):
+        if (price := _in_range(m.group(1))) is not None:
+            return PriceFinding(price, "lowest")
     for script in soup.find_all("script", type="application/ld+json"):
         try:
             data = json.loads(script.string or "")

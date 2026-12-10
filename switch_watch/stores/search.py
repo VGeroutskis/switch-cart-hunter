@@ -20,13 +20,25 @@ _IP_BLOCK_MARKERS = (
     "ip address has been blocked", "your ip address has been blocked",
 )
 _BLOCKED_MARKERS = (
-    "captcha", "verify you are human", "checking your browser",
+    "verify you are human", "checking your browser",
     "access denied", "unusual traffic", "robot or human",
     "login to continue", "log in to continue", "temporarily blocked",
     "something went wrong", "enable javascript and cookies to continue",
     "log in to see more", "you must log in",
-    "συνδεθείτε για να δείτε", "συνδεθείτε για συνέχεια",
+    "συνδεθειτε για να δειτε", "συνδεθειτε για συνεχεια",
+    "ελεγχος ασφαλειας",  # BestPrice
+    "geben sie die zeichen unten ein", "enter the characters you see below",  # Amazon robot check
 ) + _IP_BLOCK_MARKERS
+_CAPTCHA_RE = re.compile(r"(?<![a-z_])captcha\b")  # not _grecaptcha / recaptcha cookie and script names
+_ERROR_TITLES = frozenset(("error page | ebay", "car.gr - σφαλμα"))
+
+
+def is_access_wall(normalized_text: str) -> bool:
+    return bool(_CAPTCHA_RE.search(normalized_text)) or any(m in normalized_text for m in _BLOCKED_MARKERS)
+
+
+def is_error_title(title: str) -> bool:
+    return text.normalize_text(title).strip() in _ERROR_TITLES
 
 
 @dataclass
@@ -121,13 +133,7 @@ def is_valid_listing_body(page, listing_url: str, store_name: str, game_title: s
         if not text_value:
             print(f"  [Parser:{store_name}] Empty detail page: {listing_url}")
             return None
-        access_markers = (
-            "captcha", "verify you are human", "checking your browser", "access denied",
-            "unusual traffic", "temporarily blocked", "login to continue",
-            "log in to continue", "enable javascript and cookies to continue",
-            "your ip address has been blocked", "ip address has been blocked",
-        )
-        if any(marker in text_value for marker in access_markers):
+        if is_access_wall(text_value) or is_error_title(soup.title.get_text(strip=True) if soup.title else ""):
             print(f"  [Parser:{store_name}] Detail access wall / challenge: {listing_url}")
             return None
         return True
@@ -211,6 +217,11 @@ def _page_text(html: str) -> str:
     return text.normalize_text((soup.body or soup).get_text(" ", strip=True))
 
 
+def _is_wall(html: str, page_text: str) -> bool:
+    title = models.BeautifulSoup(html, "html.parser").title
+    return is_access_wall(page_text) or is_error_title(title.get_text(strip=True) if title else "")
+
+
 def _mark_blocked(store_name: str, page_text: str, query: str):
     with state._RUN_BLOCKED_STORES_LOCK:
         state._RUN_BLOCKED_STORES.add(store_name)
@@ -242,7 +253,7 @@ def _search_candidates(page, spec: StoreSpec, query: str, game_title: str) -> tu
         pass
     html = page.content()
     page_text = _page_text(html)
-    if any(m in page_text for m in _BLOCKED_MARKERS):
+    if _is_wall(html, page_text):
         _mark_blocked(store_name, page_text, query)
         return [], True, True
 
@@ -267,7 +278,7 @@ def _search_candidates(page, spec: StoreSpec, query: str, game_title: str) -> tu
                 continue
             _wait_for_search_results(page, spec)
             page_html = page.content()
-            if any(m in _page_text(page_html) for m in _BLOCKED_MARKERS):
+            if _is_wall(page_html, _page_text(page_html)):
                 had_error = True
                 print(f"  [Parser:{store_name}] Access wall on AI-selected page: {page_url}")
                 continue
@@ -301,6 +312,8 @@ def search_store(page, store_name: str, condition_type: str, game_title: str, pe
             print(f"  [Parser:{store_name}] Search failed for {query!r}: {type(exc).__name__}: {exc}")
         had_error |= err
         print(f"  [Parser:{store_name}] query={query!r} candidates={len(candidates)}")
+        for c in candidates if not persist else ():  # live check lists every candidate
+            print(f"    {c.title[:120]} | card={c.price} | rel={c.relevance:.2f} | {c.url}")
         if candidates or blocked or (err and store_name == "BestPrice"):
             break
     if not candidates:

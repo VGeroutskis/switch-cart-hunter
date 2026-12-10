@@ -6,7 +6,7 @@ from pydantic_ai.models.function import FunctionModel
 from switch_watch.ai import listing, models, providers
 from switch_watch.db import get_db_connection
 from switch_watch.stores.extract import Candidate, PriceFinding
-from switch_watch.stores.search import Inspection, choose_best, inspection_from
+from switch_watch.stores.search import Inspection, choose_best, inspection_from, is_access_wall, is_error_title
 
 GAME = "The Legend of Zelda: Echoes of Wisdom"
 
@@ -154,3 +154,33 @@ def test_cache_hit_accepted_without_price_is_review(tmp_db, monkeypatch):
     first = listing.analyze_listing_with_ai(GAME, "Skroutz", c, HTML, None, persist=True)
     second = listing.analyze_listing_with_ai(GAME, "Skroutz", c, HTML, None, persist=True)
     assert first[:2] == second[:2] == (None, None)
+
+
+def test_access_wall_markers():
+    assert not is_access_wall("... _grecaptcha αυτο το cookie χρησιμοποιειται ...")
+    assert not is_access_wall("recaptcha badge")
+    assert is_access_wall("please complete the captcha to continue")
+    assert is_access_wall("verify you are human")
+    assert is_access_wall("διευθυνση ip σου εχει αποκλειστει")
+    assert is_access_wall("συνδεθειτε για να δειτε περισσοτερα")
+    assert is_access_wall("ελεγχος ασφαλειας")
+    assert is_access_wall("geben sie die zeichen unten ein")
+    assert not is_access_wall("the legend of zelda error page of the manual")
+
+
+def test_error_title():
+    assert is_error_title("Error Page | eBay") and is_error_title("Car.gr - Σφάλμα")
+    assert not is_error_title("Zelda | eBay")
+
+
+def test_ai_disabled_is_error_not_reject(monkeypatch):
+    monkeypatch.setattr(providers, "ai_is_enabled", lambda: False)
+    assert _analyze() == (None, None, None)
+
+
+def test_amazon_without_code_price_rejects_ai_price(monkeypatch):
+    _fake_ai(monkeypatch, _ai_result())
+    c = Candidate("The Legend of Zelda Echoes of Wisdom", "https://www.amazon.de/dp/B0D7J3PC7H", None, 1.0)
+    assert listing.analyze_listing_with_ai(GAME, "Amazon.de", c, HTML, None, persist=False) == (False, None, None)
+    ok, price, _ = listing.analyze_listing_with_ai(GAME, "Amazon.de", c, HTML, PriceFinding(54.18, "selector"), persist=False)
+    assert (ok, price) == (True, 54.18)

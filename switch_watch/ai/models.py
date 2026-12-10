@@ -75,6 +75,8 @@ actual physical Nintendo Switch 1 copy of the exact target game offered for sale
 Amiibo, figures, accessories, consoles, digital codes, bundles where the individual game is not
 clearly included, other platforms, wanted ads, sold/reserved listings, and unrelated products.
 Do not infer missing platform or product facts. Distinguish Switch 1 from Switch 2.
+On second-hand marketplaces (Vendora, Vinted, Insomnia, Car.gr, Xe.gr, Facebook Marketplace, eBay.de),
+a listing of the game that does not mention a code, key, download or digital version is a physical copy.
 For Amazon and other retail pages, prioritize the selected product title, selected platform/variation,
 product identifiers and product-specific details. A generic mention of Windows in compatibility,
 software requirements, a recommendation, or unrelated page content does NOT by itself mean the
