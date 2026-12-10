@@ -6,7 +6,7 @@ from pydantic_ai.models.function import FunctionModel
 from switch_watch.ai import listing, models, providers
 from switch_watch.db import get_db_connection
 from switch_watch.stores.extract import Candidate, PriceFinding
-from switch_watch.stores.search import Inspection, choose_best
+from switch_watch.stores.search import Inspection, choose_best, inspection_from
 
 GAME = "The Legend of Zelda: Echoes of Wisdom"
 
@@ -124,3 +124,33 @@ def test_provider_failover_after_first_agent_fails(monkeypatch):
     monkeypatch.setattr(providers, "_agent_for_model", lambda kind, m: agents[(kind, m)])
     out = providers._run_ai_agent_sync(agents[("listing", "m1")], "{}")
     assert out.price_eur == 99.0
+
+
+def test_inspection_from_branches():
+    assert inspection_from(None, None, None, None) == Inspection("error", None)
+    assert inspection_from(True, None, None, None) == Inspection("error", None)
+    assert inspection_from(True, None, None, {"decision": "accept"}) == Inspection("reject", None)
+    assert inspection_from(True, False, None, {}) == Inspection("reject", None)
+    assert inspection_from(True, True, 35.0, {}) == Inspection("accept", 35.0)
+
+
+def test_cache_hit_applies_same_acceptance_predicate(tmp_db, monkeypatch):
+    # Fresh result: decision=accept but platform=switch_2 -> rejected, yet stored with decision='accept'.
+    _fake_ai(monkeypatch, _ai_result(platform="switch_2"))
+    calls = []
+    real = providers._run_ai_agent_sync
+    monkeypatch.setattr(providers, "_run_ai_agent_sync", lambda a, p: calls.append(1) or real(a, p))
+    c = Candidate("The Legend of Zelda Echoes of Wisdom", "https://s/item", None, 1.0)
+    code = PriceFinding(55.0, "jsonld")
+    first = listing.analyze_listing_with_ai(GAME, "Skroutz", c, HTML, code, persist=True)
+    second = listing.analyze_listing_with_ai(GAME, "Skroutz", c, HTML, code, persist=True)
+    assert len(calls) == 1  # second call was a cache hit
+    assert first[0] is False and second[0] is False
+
+
+def test_cache_hit_accepted_without_price_is_review(tmp_db, monkeypatch):
+    _fake_ai(monkeypatch, _ai_result(price_evidence="τιμή 12,00 €"))  # unverifiable -> no price
+    c = Candidate("The Legend of Zelda Echoes of Wisdom", "https://s/item", None, 1.0)
+    first = listing.analyze_listing_with_ai(GAME, "Skroutz", c, HTML, None, persist=True)
+    second = listing.analyze_listing_with_ai(GAME, "Skroutz", c, HTML, None, persist=True)
+    assert first[:2] == second[:2] == (None, None)

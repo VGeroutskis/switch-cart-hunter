@@ -35,6 +35,15 @@ class Inspection:
     price: float | None
 
 
+def inspection_from(page_ok: bool | None, ai_ok: bool | None, ai_price: float | None, ai_result: dict | None) -> Inspection:
+    """error = access wall / load failure / AI failure; an AI review without a price is a reject."""
+    if page_ok is not True or (ai_ok is None and ai_result is None):
+        return Inspection("error", None)
+    if ai_ok is True and ai_price is not None:
+        return Inspection("accept", ai_price)
+    return Inspection("reject", None)
+
+
 def choose_best(candidates: list[Candidate], inspect: Callable[[Candidate], Inspection], max_checks: int = MAX_DETAIL_CHECKS) -> tuple[Candidate | None, str]:
     """Cheapest accepted listing among the first `max_checks` candidates."""
     best, errored = None, False
@@ -300,14 +309,16 @@ def search_store(page, store_name: str, condition_type: str, game_title: str, pe
     def inspect(c: Candidate) -> Inspection:
         print(f"  [Parser:{store_name}] DETAIL_CHECK_START | title={c.title[:120]!r} | card_price={c.price} | url={c.url}")
         if is_valid_listing_body(page, c.url, store_name, game_title) is not True:
-            return Inspection("error", None)
+            print(f"  [Parser:{store_name}] DETAIL_CHECK_ERROR | page load failed / access wall | url={c.url}")
+            return inspection_from(None, None, None, None)
         html = page.content()
         code_price = detail_price(html, spec)
-        ok, price, _ = listing.analyze_listing_with_ai(game_title, store_name, c, html, code_price, persist)
-        status = "error" if ok is None else "accept" if ok else "reject"
+        ok, price, result = listing.analyze_listing_with_ai(game_title, store_name, c, html, code_price, persist)
+        r = inspection_from(True, ok, price, result)
+        status = r.status
         source = code_price.source if code_price else "ai"
         print(f"  [Parser:{store_name}] DETAIL_CHECK_{status.upper()} | price={price} ({source}) | url={c.url}")
-        return Inspection(status, price)
+        return r
 
     best, status = choose_best(candidates, inspect)
     if best:

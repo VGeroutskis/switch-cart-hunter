@@ -47,6 +47,10 @@ def _resolve_price(result: dict, code_price: PriceFinding | None, detail_text: s
     return price if price is not None and MIN_VALID_PRICE_EUR <= price <= MAX_VALID_PRICE_EUR else None
 
 
+def _is_accepted(r: dict) -> bool:
+    return (r.get("decision"), r.get("item_type"), r.get("platform"), r.get("sale_status")) == ("accept", "game", "switch_1", "for_sale")
+
+
 def analyze_listing_with_ai(game_title: str, store_name: str, candidate: Candidate, html: str, code_price: PriceFinding | None, persist: bool = True) -> tuple[bool | None, float | None, dict | None]:
     """AI classifies the listing; the price comes from code when available. persist=False: no cache read, no DB writes."""
     if not providers.ai_is_enabled():
@@ -76,8 +80,10 @@ def analyze_listing_with_ai(game_title: str, store_name: str, candidate: Candida
                     print(f"  [AI:{store_name}] CONFLICT_REVIEW | cached decision conflicts with another assessment for {url}")
                     return False, None, {**cached_result, "decision": "review", "price_eur": None, "reason": "Conflicting AI decisions for the same listing URL during this scan; quarantined"}
                 providers._AI_RUN_DECISIONS[decision_key] = cached_signature
-            ok = cached_result.get("decision") == "accept"
-            return ok, (code_price.price if code_price else cached_result.get("price_eur")), cached_result
+            if not _is_accepted(cached_result):
+                return False, None, cached_result
+            price = code_price.price if code_price else cached_result.get("price_eur")
+            return (True if price is not None else None), price, cached_result
 
         prompt = {
             "target_game": game_title,
@@ -126,13 +132,7 @@ def analyze_listing_with_ai(game_title: str, store_name: str, candidate: Candida
             result["reason"] = (result.get("reason", "") + " | AI price had no verifiable exact quote").strip(" |")
         if persist:
             retrieval._save_ai_listing_evidence(None, game_title, store_name, item, detail_text, result, body_hash)
-        accepted = (
-            result.get("decision") == "accept"
-            and result.get("item_type") == "game"
-            and result.get("platform") == "switch_1"
-            and result.get("sale_status") == "for_sale"
-        )
-        if not accepted:
+        if not _is_accepted(result):
             print(f"  [AI:{store_name}] {result.get('decision')} | {result.get('item_type')} | {result.get('platform')} | {result.get('sale_status')} | confidence={result.get('confidence')} | {result.get('reason')}")
             return False, None, result
         if result.get("price_eur") is None:
