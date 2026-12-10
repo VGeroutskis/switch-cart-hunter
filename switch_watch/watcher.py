@@ -112,6 +112,9 @@ def _open_profile(p, visible: bool, user_data_dir: str = USER_DATA_DIR):
     """A persistent browser profile (cookies, consent, cleared checks). The real one needs PROFILE_LOCK."""
     context = p.chromium.launch_persistent_context(
         user_data_dir=user_data_dir,
+        # Full Chromium (Playwright "new headless"), the same browser that --profile-login shows: the clearance
+        # cookies you earn there stay valid. The default headless shell gets re-challenged by Skroutz/BestPrice.
+        channel="chromium",
         headless=not visible,
         viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
         user_agent=USER_AGENT,
