@@ -54,6 +54,11 @@ input,select{background:var(--bg);border:1px solid var(--line2);border-radius:8p
 #list.grid .open>img,#list.grid .noimg{grid-column:1/-1;width:100%;height:auto;aspect-ratio:16/9;border-radius:10px 10px 0 0}
 #list.grid .info{grid-column:1/-1}
 #list.grid .info,#list.grid .price{padding:0 10px}
+/* every card the same size: title clamped to 2 lines, one line each for meta and status, fixed price row */
+#list.grid .info{height:calc(2.8em + 34px);overflow:hidden}
+#list.grid .info b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;height:2.8em}
+#list.grid .info>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#list.grid .price{height:34px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #list.grid .row-actions{position:absolute;top:6px;right:6px;flex-direction:row}
 #list.grid .watch{background:#0b1020cc;opacity:1}
 #list.grid .watch[aria-pressed=true]{background:var(--sel)}

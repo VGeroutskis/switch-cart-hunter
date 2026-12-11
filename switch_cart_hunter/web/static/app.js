@@ -81,7 +81,7 @@ function rowFor(g) {
     : "";
   const img = g.image_url ? h("img", { src: g.image_url, alt: g.title, loading: "lazy", decoding: "async" }) : h("div", { class: "noimg", role: "img", "aria-label": g.title });
   const open = h("button", { type: "button", class: "open", "aria-haspopup": "dialog", onclick: (e) => openPanel(g.id, e.currentTarget) },
-    img, h("div", { class: "info" }, h("b", {}, g.title), h("span", { class: "muted small" }, meta), sub),
+    img, h("div", { class: "info" }, h("b", { title: g.title }, g.title), h("span", { class: "muted small" }, meta), sub),
     priceCell(g, g.best_new, "νέο"), priceCell(g, g.best_used, "μεταχ."));
   const watching = g.status === "wanted";
   const watch = h("button", { type: "button", class: "watch", "aria-pressed": String(watching), title: watching ? "Σταμάτα την παρακολούθηση" : "Παρακολούθηση", "aria-label": `Παρακολούθηση: ${g.title}`, onclick: () => setStatus(g.id, watching ? "none" : "wanted", `li[data-id="${g.id}"] .watch`) }, "👁");

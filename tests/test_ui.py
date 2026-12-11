@@ -89,6 +89,20 @@ def test_grid_is_default_and_list_is_remembered(small_db, open_page):
     assert errors == []
 
 
+def test_grid_tiles_have_one_fixed_size(small_db, open_page):
+    conn = db.get_db_connection()
+    conn.execute("UPDATE games SET title = ? WHERE id = 2", ("A Very Long Game Title That Needs Three Or Four Lines On A Card",))
+    conn.commit()
+    conn.close()
+    queries.update_game(2, "owned", None, False)  # adds the «το έχεις» line that used to grow the card
+    page, errors = open_page({"width": 1440, "height": 900})
+    page.click("#tab-all")
+    page.wait_for_selector("#list.grid li >> nth=1")
+    heights = page.eval_on_selector_all("#list.grid li .open", "els => els.map(e => e.offsetHeight)")
+    assert len(heights) == 2 and len(set(heights)) == 1, heights  # content never changes a card's size
+    assert errors == []
+
+
 def test_search_filters(small_db, open_page):
     page, errors = open_page()
     page.wait_for_selector("#list li")
