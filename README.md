@@ -164,8 +164,8 @@ docker compose start
 
 | Κατάστημα | Κατάσταση |
 |---|---|
-| Skroutz, Amazon.de, Vendora, Vinted, Insomnia | υποστηρίζονται |
-| BestPrice, Xe.gr | ανάκτηση μέσω AI· συχνά θέλουν έλεγχο ασφαλείας (βλ. login) |
+| Skroutz, BestPrice, Amazon.de, Vendora, Vinted, Insomnia | υποστηρίζονται· Skroutz και BestPrice μετά από ένα login/έλεγχο ασφαλείας (`--profile-login`) |
+| Xe.gr | ανάκτηση μέσω AI· μπορεί να ζητήσει έλεγχο ασφαλείας (βλ. login) |
 | Facebook Marketplace | θέλει login (`--fb-login`) |
 | Car.gr | μπορεί να μπλοκάρει κάποιες IP |
 | eBay.de | **μπλοκάρει** την αυτοματοποιημένη αναζήτηση (HTTP 403) |
