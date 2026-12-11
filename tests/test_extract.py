@@ -2,10 +2,10 @@ import gzip
 import re
 from pathlib import Path
 
-from switch_watch.stores.extract import (
+from switch_cart_hunter.stores.extract import (
     PriceFinding, build_queries, canonical_url, detail_price, extract_candidates, relevance,
 )
-from switch_watch.stores.specs import STORE_SPECS
+from switch_cart_hunter.stores.specs import STORE_SPECS
 
 FIX = Path(__file__).parent / "fixtures"
 GAME = "The Legend of Zelda: Echoes of Wisdom"

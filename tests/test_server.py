@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from switch_watch.web.server import CollectionHandler
+from switch_cart_hunter.web.server import CollectionHandler
 
 
 @pytest.fixture

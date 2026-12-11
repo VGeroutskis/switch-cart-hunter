@@ -1,9 +1,9 @@
 import html
 import json
 
-from switch_watch.config import DEFAULT_CACHE_TTL_SECONDS, DEFAULT_STORES_CHECKED
-from switch_watch import db
-from switch_watch import state
+from switch_cart_hunter.config import DEFAULT_CACHE_TTL_SECONDS, DEFAULT_STORES_CHECKED
+from switch_cart_hunter import db
+from switch_cart_hunter import state
 
 def render_price_summary_html(game: dict) -> str:
     new_p = f"{game['best_new_price']:.2f}€" if game.get("best_new_price") is not None else "—"

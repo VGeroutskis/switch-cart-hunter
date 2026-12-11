@@ -1,13 +1,13 @@
 import argparse
 import sys
 
-from switch_watch.config import DB_NAME, DEFAULT_AUTO_CATALOG, DEFAULT_AUTO_WATCH, DEFAULT_CACHE_TTL_SECONDS, DEFAULT_CATALOG_HOURS, DEFAULT_HOST, DEFAULT_PORT, DEFAULT_PRICE_MINUTES, DEFAULT_VISIBLE, DEFAULT_WORKERS
-from switch_watch.ai import evals
-from switch_watch.ai import providers
-from switch_watch import db
-from switch_watch import state
-from switch_watch import watcher
-from switch_watch.web import server
+from switch_cart_hunter.config import DB_NAME, DEFAULT_AUTO_CATALOG, DEFAULT_AUTO_WATCH, DEFAULT_CACHE_TTL_SECONDS, DEFAULT_CATALOG_HOURS, DEFAULT_HOST, DEFAULT_PORT, DEFAULT_PRICE_MINUTES, DEFAULT_VISIBLE, DEFAULT_WORKERS
+from switch_cart_hunter.ai import evals
+from switch_cart_hunter.ai import providers
+from switch_cart_hunter import db
+from switch_cart_hunter import state
+from switch_cart_hunter import watcher
+from switch_cart_hunter.web import server
 
 def main():
     parser = argparse.ArgumentParser(description="Cached Price Watcher & Collection UI")

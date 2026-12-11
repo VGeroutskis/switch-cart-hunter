@@ -3,11 +3,11 @@ import re
 import threading
 from urllib.parse import urljoin, urlparse
 
-from switch_watch.ai import models
-from switch_watch.ai import providers
-from switch_watch.config import AI_DISCOVERY_CONTEXT_CHARS, AI_DISCOVERY_MAX_LINKS, AI_DISCOVERY_VISIBLE_TEXT_CHARS, MAX_LISTING_TITLE_LEN
-from switch_watch.stores.extract import MIN_RELEVANCE, Candidate, relevance, title_tokens
-from switch_watch import text
+from switch_cart_hunter.ai import models
+from switch_cart_hunter.ai import providers
+from switch_cart_hunter.config import AI_DISCOVERY_CONTEXT_CHARS, AI_DISCOVERY_MAX_LINKS, AI_DISCOVERY_VISIBLE_TEXT_CHARS, MAX_LISTING_TITLE_LEN
+from switch_cart_hunter.stores.extract import MIN_RELEVANCE, Candidate, relevance, title_tokens
+from switch_cart_hunter import text
 
 
 def consume_next_pages(page_url: str) -> list[str]:

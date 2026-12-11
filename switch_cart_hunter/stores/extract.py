@@ -6,9 +6,9 @@ from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
-from switch_watch.config import MAX_LISTING_TITLE_LEN, MAX_VALID_PRICE_EUR, MIN_VALID_PRICE_EUR
-from switch_watch.stores.specs import StoreSpec
-from switch_watch.text import _parse_localized_price, clean_listing_title, extract_eur_prices, normalize_text
+from switch_cart_hunter.config import MAX_LISTING_TITLE_LEN, MAX_VALID_PRICE_EUR, MIN_VALID_PRICE_EUR
+from switch_cart_hunter.stores.specs import StoreSpec
+from switch_cart_hunter.text import _parse_localized_price, clean_listing_title, extract_eur_prices, normalize_text
 
 MIN_RELEVANCE = 0.6
 _STOPWORDS = frozenset("the of and a an nintendo switch edition game".split())

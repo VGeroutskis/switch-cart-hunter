@@ -1,12 +1,12 @@
 import json
 import threading
 
-from switch_watch.ai import models
-from switch_watch.ai import providers
-from switch_watch.ai import retrieval
-from switch_watch import db
-from switch_watch import state
-from switch_watch import text
+from switch_cart_hunter.ai import models
+from switch_cart_hunter.ai import providers
+from switch_cart_hunter.ai import retrieval
+from switch_cart_hunter import db
+from switch_cart_hunter import state
+from switch_cart_hunter import text
 
 def run_ai_eval_suite() -> dict:
     """Run classification and asking-price regression datasets using Pydantic Evals."""

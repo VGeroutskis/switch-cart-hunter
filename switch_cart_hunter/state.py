@@ -2,7 +2,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from switch_watch.config import DEFAULT_AUTO_CATALOG, DEFAULT_AUTO_WATCH, DEFAULT_CACHE_TTL_SECONDS
+from switch_cart_hunter.config import DEFAULT_AUTO_CATALOG, DEFAULT_AUTO_WATCH, DEFAULT_CACHE_TTL_SECONDS
 
 DB_LOCK = threading.Lock()
 CATALOG_LOCK = threading.Lock()

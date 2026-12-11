@@ -7,15 +7,15 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-from switch_watch.config import BASE_URL, CATALOG_PAGE_TIMEOUT_MS, DEFAULT_CACHE_TTL_SECONDS, DEFAULT_VISIBLE, DEFAULT_WORKERS, SCHEDULER_POLL_SEC, USER_AGENT, USER_DATA_DIR, VIEWPORT_HEIGHT, VIEWPORT_WIDTH
-from switch_watch.ai import models
-from switch_watch.ai import providers
-from switch_watch.ai import retrieval
-from switch_watch import catalog
-from switch_watch import db
-from switch_watch import state
-from switch_watch.stores import search
-from switch_watch import text
+from switch_cart_hunter.config import BASE_URL, CATALOG_PAGE_TIMEOUT_MS, DEFAULT_CACHE_TTL_SECONDS, DEFAULT_VISIBLE, DEFAULT_WORKERS, SCHEDULER_POLL_SEC, USER_AGENT, USER_DATA_DIR, VIEWPORT_HEIGHT, VIEWPORT_WIDTH
+from switch_cart_hunter.ai import models
+from switch_cart_hunter.ai import providers
+from switch_cart_hunter.ai import retrieval
+from switch_cart_hunter import catalog
+from switch_cart_hunter import db
+from switch_cart_hunter import state
+from switch_cart_hunter.stores import search
+from switch_cart_hunter import text
 
 # Display-currency preference (not a bypass): keeps Amazon.de prices in EUR.
 AMAZON_EUR_COOKIE = [{"name": "i18n-prefs", "value": "EUR", "domain": ".amazon.de", "path": "/"}]

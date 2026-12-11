@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from switch_watch.text import extract_eur_prices, verify_ai_price
+from switch_cart_hunter.text import extract_eur_prices, verify_ai_price
 
 EVIDENCE = json.loads((Path(__file__).parent / "fixtures" / "evidence.json").read_text(encoding="utf-8"))
 

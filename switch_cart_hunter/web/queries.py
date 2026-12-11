@@ -2,10 +2,10 @@ import csv
 import io
 from datetime import datetime, timezone
 
-from switch_watch.config import DB_NAME, DEFAULT_CACHE_TTL_SECONDS
-from switch_watch import db
-from switch_watch import state
-from switch_watch import text
+from switch_cart_hunter.config import DB_NAME, DEFAULT_CACHE_TTL_SECONDS
+from switch_cart_hunter import db
+from switch_cart_hunter import state
+from switch_cart_hunter import text
 
 def fetch_all_stores() -> list[dict]:
     with state.DB_LOCK:

@@ -8,15 +8,15 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import unquote, urlparse
 
-from switch_watch.config import DEFAULT_AI_MODELS, DEFAULT_CATALOG_HOURS, DEFAULT_HOST, DEFAULT_PORT, DEFAULT_PRICE_MINUTES, DEFAULT_VISIBLE, DEFAULT_WORKERS, os
-from switch_watch.ai import evals
-from switch_watch.ai import providers
-from switch_watch.ai import retrieval
-from switch_watch import db
-from switch_watch import state
-from switch_watch import watcher
-from switch_watch.web import queries
-from switch_watch.web import render
+from switch_cart_hunter.config import DEFAULT_AI_MODELS, DEFAULT_CATALOG_HOURS, DEFAULT_HOST, DEFAULT_PORT, DEFAULT_PRICE_MINUTES, DEFAULT_VISIBLE, DEFAULT_WORKERS, os
+from switch_cart_hunter.ai import evals
+from switch_cart_hunter.ai import providers
+from switch_cart_hunter.ai import retrieval
+from switch_cart_hunter import db
+from switch_cart_hunter import state
+from switch_cart_hunter import watcher
+from switch_cart_hunter.web import queries
+from switch_cart_hunter.web import render
 
 STATIC_DIR = Path(__file__).parent / "static"
 STATIC_TYPES = {"app.css": "text/css; charset=utf-8", "app.js": "application/javascript; charset=utf-8"}

@@ -3,10 +3,10 @@ from pydantic_ai import Agent, PromptedOutput
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
-from switch_watch.ai import listing, models, providers
-from switch_watch.db import get_db_connection
-from switch_watch.stores.extract import Candidate, PriceFinding
-from switch_watch.stores.search import Inspection, choose_best, inspection_from, is_access_wall, is_error_title
+from switch_cart_hunter.ai import listing, models, providers
+from switch_cart_hunter.db import get_db_connection
+from switch_cart_hunter.stores.extract import Candidate, PriceFinding
+from switch_cart_hunter.stores.search import Inspection, choose_best, inspection_from, is_access_wall, is_error_title
 
 GAME = "The Legend of Zelda: Echoes of Wisdom"
 

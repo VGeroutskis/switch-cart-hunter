@@ -3,11 +3,11 @@ import threading
 import time
 from collections import deque
 
-from switch_watch.config import AI_MAX_OUTPUT_TOKENS, DEFAULT_AI_MODELS, GROQ_MODEL, os
-from switch_watch.ai import models as models_mod
-from switch_watch.ai import retrieval
-from switch_watch import db
-from switch_watch import state
+from switch_cart_hunter.config import AI_MAX_OUTPUT_TOKENS, DEFAULT_AI_MODELS, GROQ_MODEL, os
+from switch_cart_hunter.ai import models as models_mod
+from switch_cart_hunter.ai import retrieval
+from switch_cart_hunter import db
+from switch_cart_hunter import state
 
 _AI_PROVIDER_KEYS = {
     "groq": "GROQ_API_KEY",

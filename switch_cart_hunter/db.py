@@ -2,9 +2,9 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from switch_watch.config import DB_NAME, MIN_IMAGE_BYTES
-from switch_watch.ai import retrieval
-from switch_watch import state
+from switch_cart_hunter.config import DB_NAME, MIN_IMAGE_BYTES
+from switch_cart_hunter.ai import retrieval
+from switch_cart_hunter import state
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;

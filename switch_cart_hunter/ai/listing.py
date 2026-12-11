@@ -4,15 +4,15 @@ import json
 import re
 from urllib.parse import urlparse
 
-from switch_watch.ai import models
-from switch_watch.ai import providers
-from switch_watch.ai import retrieval
-from switch_watch.config import MAX_VALID_PRICE_EUR, MIN_VALID_PRICE_EUR
-from switch_watch.stores.extract import Candidate, PriceFinding, title_tokens
-from switch_watch.stores.specs import STORE_SPECS
-from switch_watch import db
-from switch_watch import state
-from switch_watch import text
+from switch_cart_hunter.ai import models
+from switch_cart_hunter.ai import providers
+from switch_cart_hunter.ai import retrieval
+from switch_cart_hunter.config import MAX_VALID_PRICE_EUR, MIN_VALID_PRICE_EUR
+from switch_cart_hunter.stores.extract import Candidate, PriceFinding, title_tokens
+from switch_cart_hunter.stores.specs import STORE_SPECS
+from switch_cart_hunter import db
+from switch_cart_hunter import state
+from switch_cart_hunter import text
 
 DETAIL_TEXT_CHARS = 6000
 

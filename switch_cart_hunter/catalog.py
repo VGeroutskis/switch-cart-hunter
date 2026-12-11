@@ -4,11 +4,11 @@ import time
 from datetime import datetime
 from urllib.parse import urljoin, urlparse
 
-from switch_watch.config import BASE_URL, GAME_DETAIL_TIMEOUT_MS, IMAGE_DOWNLOAD_TIMEOUT_MS, MIN_IMAGE_BYTES, SCROLL_PAUSE_SEC, USER_AGENT, VIEWPORT_HEIGHT, VIEWPORT_WIDTH, os
-from switch_watch.ai import models
-from switch_watch import db
-from switch_watch import state
-from switch_watch import text
+from switch_cart_hunter.config import BASE_URL, GAME_DETAIL_TIMEOUT_MS, IMAGE_DOWNLOAD_TIMEOUT_MS, MIN_IMAGE_BYTES, SCROLL_PAUSE_SEC, USER_AGENT, VIEWPORT_HEIGHT, VIEWPORT_WIDTH, os
+from switch_cart_hunter.ai import models
+from switch_cart_hunter import db
+from switch_cart_hunter import state
+from switch_cart_hunter import text
 
 def download_image(page, conn, game_id: int, image_url: str | None) -> bool:
     if not image_url or db.has_game_image(conn, game_id):

@@ -1,4 +1,4 @@
-from switch_watch.stores import search
+from switch_cart_hunter.stores import search
 
 
 class FakePage:

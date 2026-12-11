@@ -2,7 +2,7 @@ import sys
 
 import pytest
 
-from switch_watch.__main__ import main
+from switch_cart_hunter.__main__ import main
 
 
 def test_check_unknown_game_exits_2(tmp_db, monkeypatch, capsys):

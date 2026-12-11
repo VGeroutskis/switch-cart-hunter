@@ -2,7 +2,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta
 
-from switch_watch.config import MAX_VALID_PRICE_EUR, MIN_VALID_PRICE_EUR
+from switch_cart_hunter.config import MAX_VALID_PRICE_EUR, MIN_VALID_PRICE_EUR
 
 def normalize_text(text: str) -> str:
     nfkd = unicodedata.normalize("NFKD", text.lower())

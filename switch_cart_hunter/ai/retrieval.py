@@ -4,12 +4,12 @@ import re
 import sqlite3
 import threading
 
-from switch_watch.config import GROQ_ENABLE_EMBEDDINGS, os
-from switch_watch.ai import models
-from switch_watch.ai import providers
-from switch_watch import db
-from switch_watch import state
-from switch_watch import text as text_mod
+from switch_cart_hunter.config import GROQ_ENABLE_EMBEDDINGS, os
+from switch_cart_hunter.ai import models
+from switch_cart_hunter.ai import providers
+from switch_cart_hunter import db
+from switch_cart_hunter import state
+from switch_cart_hunter import text as text_mod
 
 _AI_EMBEDDER = None
 _AI_EMBEDDER_LOCK = threading.RLock()

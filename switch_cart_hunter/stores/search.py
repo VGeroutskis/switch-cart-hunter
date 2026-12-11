@@ -5,15 +5,15 @@ from dataclasses import dataclass
 from typing import Callable, Literal
 from urllib.parse import quote_plus, urljoin, urlsplit
 
-from switch_watch.ai import discovery
-from switch_watch.ai import listing
-from switch_watch.ai import models
-from switch_watch.ai import providers
-from switch_watch.config import LISTING_BODY_TIMEOUT_MS, MAX_DETAIL_CHECKS, STORE_SEARCH_TIMEOUT_MS
-from switch_watch.stores.extract import Candidate, build_queries, detail_price, extract_candidates
-from switch_watch.stores.specs import STORE_SPECS, StoreSpec
-from switch_watch import state
-from switch_watch import text
+from switch_cart_hunter.ai import discovery
+from switch_cart_hunter.ai import listing
+from switch_cart_hunter.ai import models
+from switch_cart_hunter.ai import providers
+from switch_cart_hunter.config import LISTING_BODY_TIMEOUT_MS, MAX_DETAIL_CHECKS, STORE_SEARCH_TIMEOUT_MS
+from switch_cart_hunter.stores.extract import Candidate, build_queries, detail_price, extract_candidates
+from switch_cart_hunter.stores.specs import STORE_SPECS, StoreSpec
+from switch_cart_hunter import state
+from switch_cart_hunter import text
 
 _IP_BLOCK_MARKERS = (
     "διευθυνση ip σου εχει αποκλειστει", "η προσβαση σου εχει περιοριστει",
