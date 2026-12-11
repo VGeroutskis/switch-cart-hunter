@@ -31,7 +31,7 @@ def cost_usd(model: str, run_usage) -> float | None:
 def record(model: str, run_usage) -> None:
     """Persist tokens and cost of one successful AI call; no-op outside a scan, never raises."""
     ctx = getattr(_ctx, "value", None)
-    if ctx is None:
+    if ctx is None or run_usage is None:
         return
     try:
         cost = cost_usd(model, run_usage)

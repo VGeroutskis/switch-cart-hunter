@@ -407,7 +407,7 @@ def _run_ai_agent_sync(agent, prompt: str):
                     model_settings={"max_tokens": config.AI_MAX_OUTPUT_TOKENS},
                 )
             )
-            usage.record(model, run.usage)
+            usage.record(model, getattr(run, "usage", None))
             result = run.output
             with _AI_PROVIDER_STATE_LOCK:
                 _AI_PROVIDER_HEALTH[provider] = {"status": "ready", "last_error": ""}

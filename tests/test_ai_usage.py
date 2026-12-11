@@ -1,4 +1,5 @@
 import threading
+from unittest.mock import patch
 
 import pytest
 from pydantic_ai.usage import RunUsage
@@ -52,15 +53,54 @@ def test_context_is_per_thread(synthetic_db):
     assert sorted((r["run_id"], r["game_id"], r["input_tokens"]) for r in _rows()) == [(1, 1, 1), (2, 2, 2)]
 
 
-def test_record_never_raises(synthetic_db, monkeypatch):
+def test_record_never_raises(synthetic_db):
     def boom(*a, **k):
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(db, "get_db_connection", boom)
-    with usage.scan_context(1, 1, 1):
+    with patch.object(db, "get_db_connection", boom), usage.scan_context(1, 1, 1):
         assert usage.record(LUNA, RunUsage(input_tokens=1, output_tokens=1)) is None
-    monkeypatch.undo()
     assert _rows() == []
+
+
+def _stub_chain(monkeypatch, agent):
+    monkeypatch.setattr(providers, "_AI_AGENTS", {("listing", LUNA): agent})
+    monkeypatch.setattr(providers, "_AI_PROVIDER_COOLDOWN", {})
+    monkeypatch.setattr(providers, "_AI_PROVIDER_HEALTH", {})
+    monkeypatch.setattr(providers, "ai_model_chain", lambda: [LUNA])
+    monkeypatch.setattr(providers, "_provider_configured", lambda m: True)
+    monkeypatch.setattr(providers, "_wait_for_provider_slot", lambda p: None)
+
+
+def test_run_without_usage_still_returns_output(synthetic_db, monkeypatch):
+    class Agent:
+        async def run(self, prompt, model_settings=None):
+            return type("R", (), {"output": "ok"})()
+
+    agent = Agent()
+    _stub_chain(monkeypatch, agent)
+    with usage.scan_context(3, 1, 1):
+        assert providers._run_ai_agent_sync(agent, "{}") == "ok"
+    assert _rows() == []
+
+
+def test_scan_tasks_wires_context(synthetic_db, monkeypatch):
+    class Ctx:
+        def close(self):
+            pass
+
+    def fake_search(page, name, cond, title):
+        usage.record(LUNA, RunUsage(input_tokens=10, output_tokens=5))
+        return None, "not_found"
+
+    conn = db.get_db_connection()
+    game = dict(conn.execute("SELECT * FROM games LIMIT 1").fetchone())
+    store = dict(conn.execute("SELECT * FROM stores LIMIT 1").fetchone())
+    conn.close()
+    monkeypatch.setattr(watcher, "_open_profile", lambda p, v, d=None: (Ctx(), object()))
+    monkeypatch.setattr(watcher.search, "search_store", fake_search)
+    watcher._scan_tasks(None, "unused", [(game, store)], False, 42)
+    (row,) = _rows()
+    assert (row["run_id"], row["game_id"], row["store_id"]) == (42, game["id"], store["id"])
 
 
 def test_provider_records_after_success(synthetic_db, monkeypatch):

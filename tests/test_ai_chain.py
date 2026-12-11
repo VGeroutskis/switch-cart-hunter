@@ -30,7 +30,7 @@ def test_truncation_does_not_cool_down(monkeypatch):
             Agent.calls += 1
             if Agent.calls == 1:
                 raise RuntimeError("IncompleteToolCall: Model token limit (2000) exceeded")
-            return type("R", (), {"output": "ok", "usage": None})()
+            return type("R", (), {"output": "ok"})()
 
     agent = Agent()
     monkeypatch.setattr(providers, "_AI_AGENTS", {("listing", MODEL): agent})
