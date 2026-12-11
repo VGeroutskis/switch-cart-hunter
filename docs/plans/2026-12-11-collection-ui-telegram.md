@@ -1,4 +1,4 @@
-# Switch Exclusives v2: UI συλλογής, Telegram, scheduler, wizard, Docker, open source: Implementation Plan
+# Switch Cart Hunter v2: UI συλλογής, Telegram, scheduler, wizard, Docker, open source: Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -193,7 +193,7 @@
 - Produces: image που τρέχει τον UI server ως non-root `app` (UID 1000), `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`, `HEALTHCHECK` (curl ή python στο `/`). Το entrypoint περνά τα ορίσματα στο CLI. Compose όπως στο design §7.
 
 - [ ] **Step 1: Test (`tests/test_docker_files.py`)**:
-  - το compose δημοσιεύει **μόνο** `127.0.0.1:8080:8080` και έχει `image: ${SWITCH_IMAGE:-ghcr.io/…/switch-exclusives:latest}`, `build: .`, `./data:/data`, `TZ`, `restart: unless-stopped` και `shm_size`,
+  - το compose δημοσιεύει **μόνο** `127.0.0.1:8080:8080` και έχει `image: ${SWITCH_IMAGE:-ghcr.io/…/switch-cart-hunter:latest}`, `build: .`, `./data:/data`, `TZ`, `restart: unless-stopped` και `shm_size`,
   - το `.dockerignore` περιέχει `data/`, `.env`, `*.db*`, `.git`,
   - οι εκδόσεις στο `requirements.txt` ταιριάζουν με το `Pipfile`,
   - το workflow έχει jobs `test` και `image` με `needs: test`, `platforms: linux/amd64,linux/arm64`, `permissions` με `packages: write`, και trigger σε `push` στο `main` και σε tags `v*`.
@@ -211,7 +211,7 @@
   - `ls -ln` στον φάκελο δεδομένων δείχνει αρχεία με UID 1000.
 
   Σταμάτα και σβήσε το container. **Μην** χρησιμοποιήσεις το `./data` του χρήστη. Σημείωση για Docker Desktop: ο φάκελος πρέπει να είναι σε shared path, π.χ. κάτω από το `$HOME`, όχι στο `/tmp`.
-- [ ] **Step 3b: Pull-αλλιώς-build:** σε προσωρινό φάκελο με αντίγραφο του `docker-compose.yml` και `SWITCH_IMAGE=ghcr.io/nosuchowner<random πεζά ψηφία>/switch-exclusives:latest`, δηλαδή **έγκυρο** αλλά ανύπαρκτο όνομα (όχι `<…>` ή κεφαλαία, που είναι διαφορετική αποτυχία), το `docker compose up -d` πρέπει να **χτίσει** το image αντί να αποτύχει. Το output περιέχει `Building` ή `build`, και το container γίνεται healthy. Επιπλέον, το `docker compose config` με το **default** `image` του αρχείου περνά χωρίς σφάλμα. Μετά `docker compose down`.
+- [ ] **Step 3b: Pull-αλλιώς-build:** σε προσωρινό φάκελο με αντίγραφο του `docker-compose.yml` και `SWITCH_IMAGE=ghcr.io/nosuchowner<random πεζά ψηφία>/switch-cart-hunter:latest`, δηλαδή **έγκυρο** αλλά ανύπαρκτο όνομα (όχι `<…>` ή κεφαλαία, που είναι διαφορετική αποτυχία), το `docker compose up -d` πρέπει να **χτίσει** το image αντί να αποτύχει. Το output περιέχει `Building` ή `build`, και το container γίνεται healthy. Επιπλέον, το `docker compose config` με το **default** `image` του αρχείου περνά χωρίς σφάλμα. Μετά `docker compose down`.
 - [ ] **Step 3c: Multi-arch build:** `docker buildx build --platform linux/amd64,linux/arm64 .` (χωρίς push) ολοκληρώνεται. Αν δεν υπάρχει QEMU/buildx στο μηχάνημα, γράψε στο report ότι δεν έγινε και γιατί.
 - [ ] **Step 4: Commit** `feat: Docker image (GHCR with local-build fallback) and compose`
 

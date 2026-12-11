@@ -1,4 +1,4 @@
-# Switch Exclusives: νέο UI συλλογής, Telegram, ημερήσιος έλεγχος, Docker, wizard, open source
+# Switch Cart Hunter: νέο UI συλλογής, Telegram, ημερήσιος έλεγχος, Docker, wizard, open source
 
 ## Γιατί
 
@@ -162,7 +162,7 @@ Module `switch_watch/telegram.py`:
   • 37,84 € — Vinted (μεταχειρισμένο) <a href="URL">άνοιγμα</a>
   • 39,90 € — Skroutz (καινούργιο) <a href="URL">άνοιγμα</a>
   ```
-- `--telegram-test` στέλνει «✅ Switch Exclusives: οι ειδοποιήσεις δουλεύουν». Exit code 1 σε αποτυχία.
+- `--telegram-test` στέλνει «✅ Switch Cart Hunter: οι ειδοποιήσεις δουλεύουν». Exit code 1 σε αποτυχία.
 
 ### 6. JSON API και σελίδα
 
@@ -202,14 +202,14 @@ Module `switch_watch/telegram.py`:
   - Non-root χρήστης `app`, `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`.
   - `HEALTHCHECK` στο `GET /api/summary` (ή `/` στο setup).
   - Το entrypoint είναι ο UI server. Τα CLI commands περνούν ως όρισμα, π.χ. `docker compose run --rm app --check-game …`.
-- **`docker-compose.yml`:** service `app` με **και** `image: ${SWITCH_IMAGE:-ghcr.io/<owner>/switch-exclusives:latest}` **και** `build: .`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `environment: TZ=Europe/Athens`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
+- **`docker-compose.yml`:** service `app` με **και** `image: ${SWITCH_IMAGE:-ghcr.io/<owner>/switch-cart-hunter:latest}` **και** `build: .`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `environment: TZ=Europe/Athens`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
   - **Pull αλλιώς build.** Με την default πολιτική του Compose (`pull_policy: missing`) το `docker compose up` κατεβάζει το image από το registry αν δεν υπάρχει τοπικά. Αν το pull αποτύχει (δεν έχει δημοσιευτεί, είναι private, δεν υπάρχει δίκτυο), το Compose αγνοεί την αποτυχία επειδή η υπηρεσία έχει `build`, και το χτίζει τοπικά. Αυτό επιβεβαιώθηκε στον κώδικα του Compose (`pkg/compose/pull.go`) και θα επιβεβαιωθεί πρακτικά στο Task 7. Το `docker compose up --build` χτίζει πάντα τοπικά, και το `docker compose pull` φέρνει τη νέα έκδοση.
 - **GitHub Container Registry (`ghcr.io`).** Υπάρχει, και είναι δωρεάν για δημόσια packages. Το `.github/workflows/docker.yml` έχει δύο jobs:
   - `test`: `pip install -r requirements.txt pytest`, `playwright install --with-deps chromium`, `pytest -q`.
   - `image`: τρέχει μόνο αν περάσει το `test`. Κάνει `docker/setup-qemu-action`, `docker/setup-buildx-action`, login στο `ghcr.io` με `GITHUB_TOKEN` (`permissions: packages: write`) και `docker/build-push-action` για `linux/amd64,linux/arm64`. Tags: `latest` σε push στο `main`, `X.Y.Z` και `X.Y` σε git tag `vX.Y.Z` (μέσω `docker/metadata-action`). Labels OCI με τον σύνδεσμο του repo, ώστε το package να συνδεθεί με το repo.
-  - Το όνομα image είναι `ghcr.io/${{ github.repository_owner }}/switch-exclusives`, σε πεζά.
+  - Το όνομα image είναι `ghcr.io/${{ github.repository_owner }}/switch-cart-hunter`, σε πεζά.
   - Το πρώτο package στο GitHub είναι private από προεπιλογή. Το README λέει στον κάτοχο του repo να το κάνει **public** μία φορά (Package settings → Change visibility), αλλιώς οι άλλοι δεν μπορούν να κάνουν pull και το compose πέφτει στο build.
-  - **Το placeholder πρέπει να είναι έγκυρο όνομα image**, γιατί αλλιώς το Compose αποτυγχάνει στο parse πριν φτάσει στο build: όχι `<…>`, όχι κεφαλαία. Ο χρήστης είναι `VGeroutskis` (από `gh api user`), οπότε το compose γράφει `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-exclusives:latest}`. Το προτεινόμενο repo είναι `github.com/VGeroutskis/switch-exclusives` (δεν υπάρχει ακόμα). Αν όποιος κάνει fork θέλει δικό του image, ορίζει `SWITCH_IMAGE`.
+  - **Το placeholder πρέπει να είναι έγκυρο όνομα image**, γιατί αλλιώς το Compose αποτυγχάνει στο parse πριν φτάσει στο build: όχι `<…>`, όχι κεφαλαία. Ο χρήστης είναι `VGeroutskis` (από `gh api user`), οπότε το compose γράφει `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}`. Το προτεινόμενο repo είναι `github.com/VGeroutskis/switch-cart-hunter` (δεν υπάρχει ακόμα). Αν όποιος κάνει fork θέλει δικό του image, ορίζει `SWITCH_IMAGE`.
 - **`.dockerignore`:** `data/`, `.env`, `*.db*`, `.git`, `.superpowers`, `tests/fixtures/raw`, `__pycache__`, `images/`.
 - **Login στα σάιτ με Docker:** `docker compose stop`, μετά στο host `pipenv install` και `SWITCH_DATA_DIR=./data pipenv run python SwitchExclusiveGames_freellmapi.py --profile-login`, μετά `docker compose start`. Χρησιμοποιεί τον **ίδιο** φάκελο `./data/profile` που βλέπει το container, και δοκιμάστηκε ότι τα cookies διαβάζονται μέσα στο container. Το login αρνείται να ξεκινήσει όσο η εφαρμογή απαντά στο port της (§4), γιατί το flock δεν συντονίζει host και container. Ο wizard (βήμα 5) και το README δίνουν αυτές τις τρεις εντολές με τη σειρά.
 - **UID:** το container τρέχει με UID 1000 από προεπιλογή, ρυθμιζόμενο με `user:` στο compose, ώστε τα αρχεία στο `./data` να ανήκουν στον χρήστη του host.
