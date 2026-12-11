@@ -1,139 +1,173 @@
-# Νέο UI συλλογής + Telegram + ημερήσιος έλεγχος: Implementation Plan
+# Switch Exclusives v2: UI συλλογής, Telegram, scheduler, wizard, Docker, open source: Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Σελίδα «μπάρα + λίστα + πλαϊνό πάνελ» χωρίς καμία ρύθμιση στο UI, ρυθμίσεις μόνο στο `.env`, ημερήσιος έλεγχος της watchlist με systemd timer, και ειδοποίηση στο Telegram όταν μια τιμή πιάσει τον στόχο.
+**Goal:** Εφαρμογή που τρέχει σε Docker ή native σε Linux, ξεκινά με άδεια βάση, στήνεται από wizard στον browser και έχει UI «μπάρα, λίστα, πλαϊνό πάνελ» χωρίς ρυθμίσεις. Έχει ημερήσιο έλεγχο της watchlist μέσα στην εφαρμογή, ειδοποιήσεις Telegram όταν μια τιμή πιάσει τον στόχο, και είναι έτοιμη για δημόσιο repo.
 
-**Architecture:** Το `.env` γίνεται η μόνη πηγή ρυθμίσεων και φεύγουν setting-flags και scheduler. Ένα κλείδωμα αρχείου συντονίζει το `--daily` με το χειροκίνητο έλεγχο. Το νέο module `telegram.py` στέλνει ειδοποιήσεις με καταγραφή για μη-επανάληψη. Ο server δίνει JSON API και η σελίδα είναι στατική (`index.html`/`app.js`/`app.css`).
+**Architecture:** Ένας φάκελος δεδομένων (`SWITCH_DATA_DIR`) με `.env`, βάση και profile. Το `.env` είναι η μόνη πηγή ρυθμίσεων. Ο server δίνει JSON API, στατική σελίδα και wizard (μόνο όσο λείπει το `.env`), με Host allowlist και CSRF έλεγχο. Ένα thread scheduler και ένα κλείδωμα αρχείου συντονίζουν όλες τις σαρώσεις. Το `telegram.py` στέλνει ειδοποιήσεις με κανόνα μη-επανάληψης.
 
-**Tech Stack:** Python 3.15 stdlib (http.server, sqlite3, urllib, fcntl), Playwright (μόνο για UI smoke test), vanilla JS/CSS, systemd user units.
+**Tech Stack:** Python ≥3.12 stdlib (http.server, sqlite3, urllib, fcntl, threading), Playwright 1.65.3, BeautifulSoup, pydantic-ai, vanilla HTML/CSS/JS, Docker (Playwright Python image).
 
 **Spec:** `docs/specs/2026-12-11-collection-ui-telegram-design.md`
 
 ## Global Constraints
 
-- `ROOT=<repo>`, `PY=<venv>/bin/python`. Τα tests τρέχουν με `$PY -m pytest -q` από το `$ROOT`.
-- Ποτέ κώδικας πάνω στο `$ROOT/nswitchex_normalized.db`. Tests με `tmp_db`/`tmp_path`. Μόνο ο controller στο Task 6 αγγίζει την πραγματική βάση και το systemd.
-- Καμία νέα runtime εξάρτηση. Καμία ρύθμιση στο UI. Το `.env` είναι η μόνη πηγή.
-- Το `TELEGRAM_BOT_TOKEN` δεν εμφανίζεται ποτέ σε log, απάντηση API, test output ή git.
-- Ελληνικά σε όλα τα κείμενα του UI και των μηνυμάτων.
-- Ο server ακούει στο `SWITCH_HOST` (default `127.0.0.1`).
+- Εντολές από τη ρίζα του repo. `PY=<pipenv venv>/bin/python` (`pipenv --py`). Tests: `$PY -m pytest -q`.
+- **Τα tests δεν διαβάζουν τη βάση του χρήστη.** Από το Task 1 κάθε test χρησιμοποιεί συνθετικές βάσεις σε `tmp_path`.
+- Ποτέ κώδικας πάνω στο `data/` ή στο `nswitchex_normalized.db` του χρήστη. Μόνο ο controller στο Task 9.
+- Καμία νέα runtime εξάρτηση. Ο κώδικας τρέχει σε Python ≥3.12.
+- Καμία ρύθμιση στο UI μετά τον wizard. Το `.env` είναι η μόνη πηγή.
+- Tokens και κλειδιά δεν εμφανίζονται ποτέ σε log, απάντηση API, test output, image ή git.
+- Host allowlist: `localhost`, `127.0.0.1`, `[::1]` και ό,τι είναι στο `SWITCH_ALLOWED_HOSTS`. Κάθε άλλο → 403.
+- Ελληνικά σε UI, wizard και μηνύματα.
 - Commits μόνο με τα αρχεία του task, κατά path.
 
 ## Review Focus
 
-1. **Στόχος ακριβώς ίσος με την τιμή** (π.χ. στόχος 40,00, τιμή 40,00): πρέπει να στείλει. Test στο Task 3 (`test_price_equal_target_notifies`).
-2. **Αποτυχία αποστολής Telegram** (δίκτυο, λάθος token): δεν καταγράφεται ειδοποίηση, ώστε να ξαναδοκιμάσει, και το token δεν τυπώνεται. Test στο Task 3 (`test_failed_send_records_nothing`, `test_error_output_hides_token`).
-3. **Μη έγκυρος στόχος από το UI** (`"abc"`, `-5`, άγνωστο status): απάντηση 400, η βάση δεν αλλάζει. Test στο Task 4 (`test_update_rejects_bad_input`).
-4. **Χειροκίνητος έλεγχος ενώ τρέχει ο ημερήσιος** (άλλο process): 409, όχι δεύτερη σάρωση. Test στο Task 2 (`test_lock_is_exclusive_across_processes`) και Task 4 (`test_check_conflict_returns_409`).
-5. **Παιχνίδι χωρίς καμία τιμή ή ιστορικό** στο πάνελ: «Δεν υπάρχει ιστορικό ακόμα», χωρίς σφάλμα JS. Test στο Task 5 (`test_panel_without_history`).
+1. **Wizard μετά τη δημιουργία `.env`:** τα `GET /setup` και `POST /api/setup/save` δίνουν 404 και το `.env` δεν αλλάζει. Test στο Task 5 (`test_setup_disabled_after_env_exists`).
+2. **DNS rebinding / άλλο Host:** αίτημα με `Host: evil.example` → 403 σε όλα τα routes. Test στο Task 4 (`test_foreign_host_rejected`).
+3. **Τιμή ίση με τον στόχο, αγγελία που ξαναμπαίνει, αποτυχία αποστολής:** στέλνει, στέλνει, δεν καταγράφει. Tests στο Task 3.
+4. **Εφαρμογή κλειστή στην ώρα του ελέγχου:** τρέχει μία φορά στην εκκίνηση (catch-up) και όχι δεύτερη. Test στο Task 2 (`test_catch_up_runs_once`).
+5. **Πρώτη εκκίνηση με άδεια βάση στο Docker:** wizard → κατάλογος → λίστα, χωρίς σφάλμα δικαιωμάτων στο `/data`. Έλεγχος στο Task 7 και στο Task 9.
 
 ---
 
-### Task 1: `.env` ως μόνη πηγή ρυθμίσεων, καθάρισμα CLI και scheduler
+### Task 1: Φάκελος δεδομένων, `.env` ως μόνη πηγή, καθάρισμα CLI και scheduler, συνθετικά fixtures
 
-**Review:** per-task — persisted format (DROP TABLE ai_runtime_settings)
+**Review:** per-task — persisted format (DROP TABLE, νέες διαδρομές δεδομένων)
 
 **Files:**
-- Modify: `switch_watch/config.py`, `switch_watch/state.py`, `switch_watch/ai/providers.py`, `switch_watch/ai/retrieval.py` (CREATE του `ai_runtime_settings` → `DROP TABLE IF EXISTS`), `switch_watch/__main__.py`, `switch_watch/watcher.py` (σβήσιμο `scheduler_loop`), `switch_watch/web/server.py` (`run_ui_server()` χωρίς παραμέτρους scheduler. Τα routes `/api/ai-settings` και `/api/auto-watch` σβήνονται εδώ, γιατί γράφουν σε ό,τι φεύγει.)
+- Modify: `switch_watch/config.py`, `switch_watch/state.py`, `switch_watch/db.py`, `switch_watch/ai/providers.py`, `switch_watch/ai/retrieval.py`, `switch_watch/__main__.py`, `switch_watch/watcher.py`, `switch_watch/web/server.py` (μόνο `run_ui_server` χωρίς παραμέτρους scheduler, σβήσιμο `/api/ai-settings` και `/api/auto-watch`), `.gitignore` (`data/`), `Pipfile` (`python_version = "3.12"`)
+- Modify: `tests/conftest.py`: το `tmp_db` γίνεται `synthetic_db` (βάση από `init_db` σε `tmp_path` με 10 καταστήματα και N συνθετικά games), και όλα τα tests που χρησιμοποιούσαν `tmp_db` μεταφέρονται σε αυτό
 - Test: `tests/test_config.py`
 
 **Interfaces:**
-- Produces (`config.py`): `env_int(name: str, default: int, lo: int, hi: int) -> int`, `env_str(name: str, default: str) -> str`. Σταθερές: `HOST` (`SWITCH_HOST`, `127.0.0.1`), `PORT` (`SWITCH_PORT`, 8080, 1–65535), `WORKERS` (`SWITCH_WORKERS`, 10, 1–12), `CACHE_TTL_SECONDS` (`SWITCH_CACHE_TTL_SECONDS`, 3600, 0–604800), `DAILY_AT` (`SWITCH_DAILY_AT`, `"09:00"`, επικυρωμένο `HH:MM`, αλλιώς `"09:00"` με προειδοποίηση), `CATALOG_EVERY_DAYS` (`SWITCH_CATALOG_EVERY_DAYS`, 7, 1–365), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (strings, κενά αν λείπουν). Σβήνονται: `DEFAULT_HOST`, `DEFAULT_PORT`, `DEFAULT_WORKERS`, `DEFAULT_CACHE_TTL_SECONDS`, `DEFAULT_CATALOG_HOURS`, `DEFAULT_PRICE_MINUTES`, `DEFAULT_AUTO_WATCH`, `DEFAULT_AUTO_CATALOG`, `DEFAULT_STORES_CHECKED`. Όλες οι χρήσεις τους μεταφέρονται στα νέα ονόματα.
-- Produces (`providers.py`): `load_ai_runtime_settings()` διαβάζει μόνο `SWITCH_AI_MODELS` (ή το παλιό `SWITCH_AI_MODEL`) και `SWITCH_AI_ENABLED`, χωρίς πρόσβαση στη βάση.
-- Produces (`state.RUNTIME_STATE`): χωρίς `auto_watch_enabled`, `auto_catalog_enabled`, `cache_ttl_seconds`, `next_catalog_run`, `next_prices_run`. Ο κώδικας που τα διάβαζε χρησιμοποιεί `config.CACHE_TTL_SECONDS`.
-- CLI που μένει: `--only-prices`, `--only-catalog`, `--run-ai-evals`, `--fb-login`, `--profile-login`, `--visible`, `--check-game`, `--check-store`. Σβήνονται: `--no-scheduler`, `--auto-watch`, `--auto-catalog`, `--catalog-hours`, `--price-minutes`, `--cache-ttl`, `--host`, `--port`, `--workers`. Τα `--daily`, `--install-timer` και `--telegram-test` έρχονται στα Tasks 2–3.
+- Produces (`config.py`):
+  - `DATA_DIR` (`SWITCH_DATA_DIR` από το περιβάλλον, default `<repo>/data`, δημιουργείται αν λείπει), `ENV_PATH`, `DB_PATH` (`switch.db`), `PROFILE_DIR` (`profile/`), `LOCK_PATH` (`.run.lock`).
+  - `load_env() -> bool`: φορτώνει το `ENV_PATH` στο `os.environ` χωρίς να σβήνει υπάρχουσες μεταβλητές OS, και επιστρέφει αν υπήρχε.
+  - `reload() -> None`: ξαναϋπολογίζει όλες τις σταθερές από το περιβάλλον.
+  - `env_int(name, default, lo, hi) -> int`, `parse_daily_at(value) -> str` (`HH:MM`, αλλιώς `"09:00"`).
+  - Σταθερές: `HOST`, `PORT`, `WORKERS`, `CACHE_TTL_SECONDS`, `DAILY_AT`, `CATALOG_EVERY_DAYS`, `ALLOWED_HOSTS: frozenset[str]`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, defaults όπως στο design §1.
+  - Σβήνονται: `DB_NAME`, `USER_DATA_DIR`, `_load_project_dotenv`, `DEFAULT_HOST`, `DEFAULT_PORT`, `DEFAULT_WORKERS`, `DEFAULT_CACHE_TTL_SECONDS`, `DEFAULT_CATALOG_HOURS`, `DEFAULT_PRICE_MINUTES`, `DEFAULT_AUTO_WATCH`, `DEFAULT_AUTO_CATALOG`, `DEFAULT_STORES_CHECKED`. Όλες οι χρήσεις μεταφέρονται.
+  - **Οι σταθερές διαβάζονται ως `config.X` τη στιγμή της χρήσης, όχι με `from config import X`**, ώστε το `reload()` να ισχύει παντού.
+- Produces (`providers.load_ai_runtime_settings`): μόνο από το περιβάλλον, χωρίς βάση. Το migration κάνει `DROP TABLE IF EXISTS ai_runtime_settings`.
+- CLI που μένει: `--only-prices`, `--only-catalog`, `--run-ai-evals`, `--fb-login`, `--profile-login`, `--visible`, `--check-game`, `--check-store`. Σβήνονται τα setting-flags του design §1, ο `scheduler_loop` και τα `RUNTIME_STATE["auto_*"]`, `cache_ttl_seconds`, `next_*`.
 
 - [ ] **Step 1: Tests (`tests/test_config.py`)**
-  - `test_env_int_bounds`: με `monkeypatch.setenv("X","50")`, `env_int("X",10,1,12) == 12`. Με `"abc"` δίνει `10`. Χωρίς τη μεταβλητή δίνει `10`.
-  - `test_daily_at_validation`: `config.parse_daily_at("07:30") == "07:30"`, `parse_daily_at("25:00") == "09:00"`, `parse_daily_at("") == "09:00"`.
-  - `test_ai_settings_from_env_only` (με `tmp_db`): βάλε `SWITCH_AI_MODELS="groq:x"` και `SWITCH_AI_ENABLED="0"`, κάλεσε `load_ai_runtime_settings()`, και τότε `AI_RUNTIME["model"] == "groq:x"` και `AI_RUNTIME["enabled"] is False`.
-  - `test_init_db_drops_ai_runtime_settings` (με `tmp_db`, όπου ο πίνακας υπάρχει): μετά το `init_db` ο πίνακας δεν υπάρχει στο `sqlite_master`.
+  - `test_data_dir_paths(tmp_path, monkeypatch)`: `SWITCH_DATA_DIR=tmp_path`, `config.reload()` → `DB_PATH == tmp_path/"switch.db"`, `PROFILE_DIR == tmp_path/"profile"`, `ENV_PATH == tmp_path/".env"`.
+  - `test_load_env_does_not_override_os(tmp_path, monkeypatch)`: `.env` με `SWITCH_PORT=9000`, OS `SWITCH_PORT=7000` → μετά από `load_env()` + `reload()` το `PORT == 7000`.
+  - `test_env_int_bounds` και `test_parse_daily_at`, με τις τιμές του προηγούμενου πλάνου.
+  - `test_allowed_hosts`: `SWITCH_ALLOWED_HOSTS="nas.local, foo"` → `{"localhost","127.0.0.1","[::1]","nas.local","foo"}`.
+  - `test_ai_settings_from_env_only` και `test_init_db_drops_ai_runtime_settings` (στο `synthetic_db`).
+  - `test_init_db_creates_empty_db(tmp_path)`: νέα βάση → 10 καταστήματα, 0 games.
 - [ ] **Step 2: Τρέξε, πρέπει να αποτύχουν.**
-- [ ] **Step 3: Υλοποίηση.** Πρόσθεσε `parse_daily_at(value: str) -> str` στο `config.py`. Με grep στο `switch_watch/` για κάθε όνομα που σβήνεται, ώστε να μη μείνει καμία αναφορά.
-- [ ] **Step 4: Επαλήθευση:** `$PY -m pytest -q` → pass. `$PY SwitchExclusiveGames_freellmapi.py --help` → δεν δείχνει κανένα από τα σβησμένα flags. `$PY -m compileall -q switch_watch` → σιωπηλό.
-- [ ] **Step 5: Commit** `refactor: .env is the single source of settings; drop UI scheduler and setting flags`
+- [ ] **Step 3: Υλοποίηση.** Με grep για κάθε όνομα που σβήνεται, ώστε να μη μείνει καμία αναφορά. Το `test_list_games_fast` (Task 4) θα χρειαστεί 196 συνθετικά games, οπότε το fixture παίρνει παράμετρο `n_games`.
+- [ ] **Step 4: Επαλήθευση:** `$PY -m pytest -q` → pass σε **καθαρό clone χωρίς `data/` και χωρίς τη βάση του χρήστη**: `git stash -u` δεν χρειάζεται, αρκεί `SWITCH_DATA_DIR=$(mktemp -d) $PY -m pytest -q`. `--help` χωρίς τα σβησμένα flags.
+- [ ] **Step 5: Commit** `refactor: data dir + .env as single source; drop setting flags, UI scheduler, ai_runtime_settings`
 
-### Task 2: Κλείδωμα μεταξύ processes, `--daily`, `--install-timer`
+### Task 2: Κλείδωμα, `run_daily`, scheduler μέσα στην εφαρμογή, `--daily`
 
 **Files:**
 - Create: `switch_watch/runlock.py`, `switch_watch/schedule.py`
-- Modify: `switch_watch/watcher.py`, `switch_watch/__main__.py`, `.gitignore` (`.switch-watch.lock`)
+- Modify: `switch_watch/watcher.py`, `switch_watch/__main__.py`, `switch_watch/web/server.py` (εκκίνηση scheduler thread στο `run_ui_server`)
 - Test: `tests/test_daily.py`
 
 **Interfaces:**
-- Consumes: Task 1 `config.DAILY_AT`, `config.CATALOG_EVERY_DAYS`.
-- Produces (`runlock.py`): `class RunBusy(Exception)`, `run_lock(path: str = LOCK_PATH, wait_seconds: float = 0) -> ContextManager[None]`. Παίρνει `fcntl.flock(LOCK_EX)`. Με `wait_seconds=0` δεν περιμένει και ρίχνει `RunBusy` αν το lock είναι πιασμένο. Με >0 δοκιμάζει ξανά κάθε 5 δευτ. μέχρι το όριο, μετά `RunBusy`. `LOCK_PATH = <repo>/.switch-watch.lock`.
-- Produces (`schedule.py`): `next_run(now: datetime, daily_at: str) -> datetime` (τοπική ώρα), `timer_units(repo: str, python: str, daily_at: str) -> tuple[str, str]` (κείμενα service και timer), `install_timer() -> int` (γράφει στο `~/.config/systemd/user/`, τρέχει `systemctl --user daemon-reload` και `enable --now switch-watch.timer`, τυπώνει `list-timers`, επιστρέφει exit code).
-- Produces (`watcher.py`): `run_daily(notify: Callable[[], int] | None = None) -> None`. Βήματα 1–3 του design §2. Το `notify` είναι hook για το Task 3 και η default τιμή του είναι `None`. Τα `run_parallel_price_watcher`, `run_catalog_scrape` και το νέο `run_watchlist_check(force_refresh: bool) -> None` (που καλείται και από το `POST /api/check` στο Task 4) τρέχουν μέσα σε `run_lock`.
-- CLI: `--daily` → `run_lock(wait_seconds=7200)` + `run_daily`. Σε `RunBusy` ή εξαίρεση δίνει exit 1. `--install-timer` → `install_timer()`.
+- Consumes: Task 1 `config.LOCK_PATH`, `config.DAILY_AT`, `config.CATALOG_EVERY_DAYS`.
+- Produces:
+  - `runlock.RunBusy(Exception)`, `runlock.run_lock(path=None, wait_seconds: float = 0)`: context manager με `fcntl.flock(LOCK_EX|LOCK_NB)` και retry κάθε 5 δευτ. μέχρι το όριο.
+  - `schedule.next_run(now: datetime, daily_at: str) -> datetime`, `schedule.last_scheduled(now, daily_at) -> datetime`, `schedule.should_catch_up(last_run_ts: float | None, now, daily_at) -> bool`, `schedule.start_scheduler(run: Callable[[], None], stop: threading.Event) -> threading.Thread` (έλεγχος κάθε 30 δευτ. Τρέχει το `run` όταν περάσει το `next_run`, και μία φορά στην εκκίνηση αν `should_catch_up`).
+  - `watcher.run_daily(notify: Callable[[], int] | None = None) -> None` (design §4, μέσα σε `run_lock(wait_seconds=7200)`), `watcher.run_watchlist_check(force_refresh: bool) -> None` (μέσα σε `run_lock(wait_seconds=0)`). Τα `run_catalog_scrape` και `run_parallel_price_watcher` τρέχουν μέσα σε lock όταν καλούνται από το CLI.
+  - CLI `--daily` → `run_daily`, exit 1 σε `RunBusy` ή εξαίρεση. Το `--profile-login` παίρνει `run_lock(wait_seconds=0)`, και σε `RunBusy` τυπώνει «Τρέχει σάρωση, δοκίμασε σε λίγο» με exit 1.
 
 - [ ] **Step 1: Tests (`tests/test_daily.py`)**
-  - `test_lock_is_exclusive_across_processes`: ένα subprocess (`$PY -c` με `run_lock` και `sleep 3`) κρατά το lock σε `tmp_path/l.lock`. Στο parent, `run_lock(path, wait_seconds=0)` → `RunBusy`. Μετά το τέλος του subprocess το lock πιάνεται κανονικά.
-  - `test_next_run`: `next_run(datetime(2026,12,11,8,0), "09:00") == datetime(2026,12,11,9,0)`. `next_run(datetime(2026,12,11,9,0), "09:00") == datetime(2026,12,12,9,0)`.
-  - `test_timer_units`: το timer περιέχει `OnCalendar=*-*-* 07:30:00` και `Persistent=true`. Το service περιέχει `Type=oneshot`, `WorkingDirectory=<repo>` και `ExecStart=<python> <repo>/SwitchExclusiveGames_freellmapi.py --daily`.
-  - `test_run_daily_refreshes_stale_catalog` (με `tmp_db`, monkeypatch στα `watcher.run_catalog_scrape` και `watcher.run_parallel_price_watcher` ώστε να καταγράφουν κλήσεις): με `last_catalog_run` πριν από 8 μέρες καλείται ο κατάλογος και μετά οι τιμές με `scope="wanted", force_refresh=True`. Με `last_catalog_run` πριν από 1 μέρα καλούνται μόνο οι τιμές. Το `notify` καλείται μία φορά.
-- [ ] **Step 2: Τρέξε, πρέπει να αποτύχουν.**
-- [ ] **Step 3: Υλοποίηση.**
-- [ ] **Step 4: Επαλήθευση:** `$PY -m pytest -q` → pass. **Μην** τρέξεις `--install-timer` ή `--daily` εδώ· αυτό γίνεται στο Task 6.
-- [ ] **Step 5: Commit** `feat: daily watchlist run with cross-process lock and systemd timer installer`
+  - `test_lock_is_exclusive_across_processes`: όπως στο προηγούμενο πλάνο.
+  - `test_next_run` / `test_last_scheduled`: `next_run(11/12 08:00, "09:00") == 11/12 09:00`, `next_run(11/12 09:00, "09:00") == 12/12 09:00`, `last_scheduled(11/12 08:00, "09:00") == 10/12 09:00`.
+  - `test_catch_up_runs_once`: `should_catch_up(None, …) is True`. Με `last_run` μετά το `last_scheduled` → `False`. Με `start_scheduler` και ψεύτικο ρολόι (`schedule.now` monkeypatched) και `last_run` χθες στις 08:00 → το `run` καλείται ακριβώς 1 φορά στα πρώτα 2 ticks.
+  - `test_run_daily_refreshes_stale_catalog`: όπως στο προηγούμενο πλάνο, στο `synthetic_db`.
+- [ ] **Step 2–4:** Τρέξε (fail), υλοποίησε, `$PY -m pytest -q` → pass.
+- [ ] **Step 5: Commit** `feat: in-app daily scheduler with catch-up and cross-process run lock`
 
 ### Task 3: Telegram
 
-**Review:** per-task — persisted format (`telegram_notifications`) + secret handling
+**Review:** per-task — persisted format + secret handling
 
 **Files:**
 - Create: `switch_watch/telegram.py`
-- Modify: `switch_watch/db.py` (πίνακας και index του design §3 στο `SCHEMA_SQL`), `switch_watch/__main__.py` (`--telegram-test`, σύνδεση `notify=telegram.notify_targets_hit` στο `--daily`)
+- Modify: `switch_watch/db.py` (πίνακας και index του design §5), `switch_watch/__main__.py` (`--telegram-test`, `notify` στο `--daily` και στον scheduler)
 - Test: `tests/test_telegram.py`
 
 **Interfaces:**
-- Consumes: Task 1 `config.TELEGRAM_BOT_TOKEN`, `config.TELEGRAM_CHAT_ID`. Task 2 `watcher.run_daily(notify=…)`.
-- Produces: `telegram.is_configured() -> bool`, `telegram.send_message(text: str) -> bool`, `telegram.notify_targets_hit(send: Callable[[str], bool] = send_message) -> int`, `telegram.format_hits(title: str, target: float, hits: list[dict]) -> str` (κάθε `hit = {store, condition, price, url}`). Το `run_daily` στέλνει μήνυμα αποτυχίας μέσω `send_message` αν `is_configured()`.
+- Consumes: Task 1 `config.TELEGRAM_*`. Task 2 `run_daily(notify=…)`.
+- Produces: `is_configured() -> bool`, `send_message(text, token=None, chat_id=None) -> tuple[bool, str]` (ok και μήνυμα για τον χρήστη, χωρίς token), `find_chat_id(token) -> tuple[str | None, str]`, `format_hits(title, target, hits) -> str`, `notify_targets_hit(send=…) -> int`.
 
-- [ ] **Step 1: Tests (`tests/test_telegram.py`)**, με `tmp_db`, βάση με 1 game `wanted` και στόχο 40, 2 stores, ψεύτικο `send` που καταγράφει κείμενα και επιστρέφει `True`:
-  - `test_hit_below_target_sends_one_message_per_game`: listings Vinted 37.84 και Skroutz 39.90 (found) → 1 μήνυμα που περιέχει «37,84 €» πριν από «39,90 €», και 2 γραμμές στο `telegram_notifications`.
-  - `test_price_equal_target_notifies`: τιμή 40.00 → 1 μήνυμα.
-  - `test_no_repeat_same_price`: δεύτερη κλήση χωρίς αλλαγές → 0 μηνύματα.
-  - `test_repeat_only_on_lower_price`: Vinted πέφτει στα 35 → 1 μήνυμα μόνο με το Vinted.
-  - `test_ignores_owned_none_and_missing_target`: owned με στόχο, none με στόχο, wanted χωρίς στόχο → 0.
-  - `test_ignores_not_found_listings`: `last_status='error'` με τιμή 30 → 0.
-  - `test_failed_send_records_nothing`: `send` επιστρέφει `False` → 0 γραμμές στον πίνακα, και η επόμενη κλήση με επιτυχές `send` στέλνει.
-  - `test_html_escaped`: τίτλος αγγελίας ή κατάστημα με `<b>&` → εμφανίζεται ως `&lt;b&gt;&amp;`.
-  - `test_error_output_hides_token`: `send_message` με monkeypatched `urllib.request.urlopen` που ρίχνει `HTTPError` με body `{"ok":false,"description":"Unauthorized"}`. Το `capsys` περιέχει «Unauthorized» και **όχι** το token (`"123:SECRET"`).
-- [ ] **Step 2: Τρέξε, πρέπει να αποτύχουν.**
-- [ ] **Step 3: Υλοποίηση** κατά το design §3. Το `send_message` στέλνει JSON στο `https://api.telegram.org/bot{token}/sendMessage` με `{"chat_id", "text", "parse_mode":"HTML", "link_preview_options":{"is_disabled":true}}`, timeout 15. Όταν δεν είναι ρυθμισμένο επιστρέφει `False` και τυπώνει μία γραμμή. Το `--telegram-test` δίνει exit 0 ή 1.
-- [ ] **Step 4: Επαλήθευση:** `$PY -m pytest -q` → pass.
+- [ ] **Step 1: Tests (`tests/test_telegram.py`)**, στο `synthetic_db` με ψεύτικο `send`:
+  - `test_hit_below_target_sends_one_message_per_game`, `test_price_equal_target_notifies`, `test_no_repeat_same_price`, `test_repeat_only_on_lower_price_same_url`, `test_ignores_owned_none_and_missing_target`, `test_ignores_not_found_listings`, `test_failed_send_records_nothing`, `test_html_escaped`, `test_error_output_hides_token`: όπως στο προηγούμενο πλάνο.
+  - `test_relisted_url_notifies_again`: έχει σταλεί URL A στα 37 €. Τώρα η γραμμή έχει URL B στα 38 € (≤ στόχου) → 1 μήνυμα.
+  - `test_find_chat_id`: monkeypatched `urlopen` που επιστρέφει `{"ok":true,"result":[{"message":{"chat":{"id":123}}},{"message":{"chat":{"id":456}}}]}` → `"456"`. Με `result: []` → `None` και μήνυμα «Στείλε πρώτα ένα μήνυμα στο bot σου».
+- [ ] **Step 2–4:** Τρέξε (fail), υλοποίησε (`POST https://api.telegram.org/bot{token}/sendMessage`, JSON, timeout 15, HTML escape με `html.escape`), `$PY -m pytest -q` → pass.
 - [ ] **Step 5: Commit** `feat: Telegram notifications when a watched game hits its target`
 
-### Task 4: JSON API και σβήσιμο του παλιού UI backend
+### Task 4: JSON API, security middleware, αυτόματος κατάλογος στο πρώτο run, σβήσιμο παλιού backend
+
+**Review:** per-task — security (Host allowlist, CSRF, input validation)
 
 **Files:**
-- Modify: `switch_watch/web/server.py`, `switch_watch/web/queries.py`, `switch_watch/watcher.py` (σβήσιμο `run_queue_price_watcher`, `execute_pair_tasks` αν δεν χρησιμοποιείται αλλού), `switch_watch/ai/evals.py` (σβήσιμο `start_ai_eval_thread`)
+- Modify: `switch_watch/web/server.py`, `switch_watch/web/queries.py`, `switch_watch/watcher.py` (σβήσιμο `run_queue_price_watcher` και ό,τι μένει αχρησιμοποίητο), `switch_watch/ai/evals.py` (σβήσιμο `start_ai_eval_thread`)
 - Delete: `switch_watch/web/render.py`
-- Test: `tests/test_api.py`, ενημέρωση `tests/test_server.py`, `tests/test_images.py` όπου χρειάζεται
+- Test: `tests/test_api.py`. Ενημέρωση των `tests/test_server.py` και `tests/test_images.py`.
 
 **Interfaces:**
-- Consumes: Task 2 `watcher.run_watchlist_check(force_refresh)`, `runlock.RunBusy`, `schedule.next_run`. Task 3 `telegram.notify_targets_hit`.
-- Produces (`queries.py`): `summary() -> dict`, `list_games() -> list[dict]`, `game_detail(game_id: int) -> dict | None`, `update_game(game_id: int, status: str | None, target_price: float | None, set_target: bool) -> dict | None` (ρίχνει `ValueError` σε άκυρη είσοδο), `build_export_csv() -> str` (πάνω στο `list_games`). Σχήματα JSON: ακριβώς όπως στον πίνακα του design §4. Σβήνονται: `fetch_games_with_stores`, `fetch_game_detail_and_history`, `save_user_item`, `bulk_update_user_items`, `fetch_all_stores`, `format_cache_age`.
-- Produces (`server.py`): ακριβώς τα routes του design §4. Το `STATIC_TYPES` γίνεται `{"index.html","app.js","app.css"}`. Το `POST /api/check` τρέχει `run_watchlist_check(force_refresh=False)` και μετά `notify_targets_hit()` σε thread, μέσα σε `run_lock(wait_seconds=0)`. Σε `RunBusy` δίνει 409 `{"ok":false,"message":"Τρέχει ήδη έλεγχος"}`.
+- Consumes: Tasks 1–3.
+- Produces (`queries.py`): `summary()`, `list_games()`, `game_detail(id)`, `update_game(id, status, target_price, set_target)` (`ValueError` σε άκυρη είσοδο), `build_export_csv()`. Σχήματα όπως στο design §6.
+- Produces (`server.py`):
+  - routes του design §6,
+  - `_guard()` πριν από κάθε request: Host allowlist → 403. Για POST: `Content-Type` → 415, `Origin` ≠ `Host` → 403,
+  - όταν λείπει το `.env`: `/` σερβίρει `setup.html` και κάθε άλλο `/api/*` (εκτός `/api/setup/*`) δίνει 503 `{"setup_required":true}`,
+  - όταν υπάρχει `.env` και ο πίνακας `games` είναι άδειος, στην εκκίνηση ξεκινά thread καταλόγου (μέσα σε lock), και το `GET /api/check` αναφέρει `task:"catalog"`.
 
-- [ ] **Step 1: Tests (`tests/test_api.py`)**, με πραγματικό `ThreadingHTTPServer` σε port 0. Νέο fixture `small_db` στο `tests/conftest.py`, που χρησιμοποιεί και το Task 5: προσωρινή βάση από `init_db` με τα 10 καταστήματα και 2 games. Το πρώτο είναι `wanted` με στόχο 60, listings Skroutz 56.23 νέο και Vendora 95 μεταχ., ιστορικό 3 εγγραφών και περιγραφή. Το δεύτερο δεν έχει τίποτα. Κάνει `monkeypatch.chdir` και επιστρέφει τα ids τους. Το `test_list_games_fast` χρησιμοποιεί το `tmp_db`, δηλαδή αντίγραφο της πραγματικής βάσης με 196 games.
-  - `test_summary`: `owned`, `total`, `watching == 1`, `below_target == 1`, `watchlist_cost == 56.23`, `next_check` ISO string.
-  - `test_list_games_shape`: κάθε στοιχείο έχει τα κλειδιά του design. Για το πρώτο: `best_new == {"price":56.23,"store":"Skroutz","trend":…}` και `below_target is True`.
-  - `test_game_detail`: `listings` σε αύξουσα τιμή, `history` με 3 εγγραφές, `lowest_ever == 56.23`. Άγνωστο id → 404.
-  - `test_update_target_makes_wanted`: POST `{"target_price": 50}` σε παιχνίδι `none` → `status == "wanted"`.
-  - `test_update_rejects_bad_input`: `{"status":"x"}`, `{"target_price":"abc"}`, `{"target_price":-5}` → 400, η βάση αμετάβλητη.
-  - `test_owned_target_ignored`: owned με στόχο πάνω από την τιμή → `below_target is False` και δεν μετρά στο `summary`.
-  - `test_check_conflict_returns_409`: κράτα `run_lock` στο ίδιο path από το test → `POST /api/check` → 409.
-  - `test_removed_routes_404`: `/api/ai-status`, `/api/history?game_id=1`, `POST /api/bulk-update` → 404.
-  - `test_list_games_fast`: με τη βάση του `tmp_db` (196 games) το `list_games()` τρέχει σε < 0.3 s.
-- [ ] **Step 2: Τρέξε, πρέπει να αποτύχουν.**
-- [ ] **Step 3: Υλοποίηση.** Βεβαιώσου με grep ότι δεν μένει καμία αναφορά στα σβησμένα ονόματα στο `switch_watch/` και στο `tests/`.
-- [ ] **Step 4: Επαλήθευση:** `$PY -m pytest -q` → pass.
-- [ ] **Step 5: Commit** `feat: JSON API for the collection UI; remove legacy UI backend`
+- [ ] **Step 1: Tests (`tests/test_api.py`)**, με server σε port 0 στο fixture `small_db` (2 games, όπως στο προηγούμενο πλάνο) και ένα `.env` στο `DATA_DIR`:
+  - `test_summary`, `test_list_games_shape`, `test_game_detail`, `test_update_target_makes_wanted`, `test_update_rejects_bad_input`, `test_owned_target_ignored`, `test_check_conflict_returns_409`, `test_removed_routes_404`: όπως στο προηγούμενο πλάνο.
+  - `test_list_games_fast`: `synthetic_db(n_games=196)` → `list_games()` < 0.3 s.
+  - `test_foreign_host_rejected`: `Host: evil.example` σε `GET /api/games` και `GET /` → 403. Με `SWITCH_ALLOWED_HOSTS=nas.local` + `reload()` → `Host: nas.local` δίνει 200.
+  - `test_post_requires_json_and_same_origin`: POST με `text/plain` → 415. Με `Origin: http://evil.example` → 403.
+  - `test_setup_required_without_env`: χωρίς `.env` → `GET /api/games` δίνει 503 με `setup_required`, και το `GET /` περιέχει τον wizard.
+  - `test_first_run_starts_catalog`: `.env` και 0 games, με monkeypatched `watcher.run_catalog_scrape` ώστε να καταγράφει την κλήση → μετά την εκκίνηση του server η κλήση έγινε μία φορά.
+- [ ] **Step 2–4:** Τρέξε (fail), υλοποίησε, grep ότι δεν μένουν αναφορές σε σβησμένα ονόματα, `$PY -m pytest -q` → pass.
+- [ ] **Step 5: Commit** `feat: JSON API with host/CSRF guards; first-run catalog; remove legacy UI backend`
 
-### Task 5: Νέα σελίδα (`index.html`, `app.js`, `app.css`)
+### Task 5: Wizard πρώτης εκτέλεσης
+
+**Review:** per-task — security + secrets (γράφει `.env`)
+
+**Files:**
+- Create: `switch_watch/setup_wizard.py`, `switch_watch/web/static/setup.html`, `switch_watch/web/static/setup.js` (μοιράζεται το `app.css`)
+- Modify: `switch_watch/web/server.py` (routes `/api/setup/*`)
+- Test: `tests/test_setup.py`
+
+**Interfaces:**
+- Consumes: Task 1 `config.ENV_PATH`, `config.reload()`. Task 3 `telegram.send_message`, `telegram.find_chat_id`. Task 4 `_guard`, setup mode.
+- Produces (`setup_wizard.py`):
+  - `ALLOWED_KEYS: dict[str, str]`: κλειδί → validator (`int_range`, `hhmm`, `tz`, `secret`, `url`, `models`).
+  - `validate(payload: dict) -> dict[str, str]`: `ValueError` με ελληνικό μήνυμα. Απορρίπτει άγνωστα κλειδιά και τιμές με `\n`, `\r` ή `=` στο όνομα.
+  - `render_env(values: dict) -> str`: με σχόλια ανά ενότητα, ίδια σειρά με το `.env.example`.
+  - `write_env(values) -> None`: atomic, δηλαδή temp αρχείο, `os.chmod 0600` και `os.replace`. Αποτυγχάνει αν το `ENV_PATH` υπάρχει ήδη.
+  - `test_ai_key(provider, key, base_url=None) -> tuple[bool, str]`: μία ελάχιστη κλήση. Το μήνυμα δεν περιέχει το κλειδί.
+- Routes: `GET /api/setup/state`, `POST /api/setup/telegram/chat-id`, `POST /api/setup/telegram/test`, `POST /api/setup/ai/test`, `POST /api/setup/save`. Όλα δίνουν 404 όταν υπάρχει `.env`. Το `save` καλεί `write_env`, `config.load_env()`, `config.reload()` και `providers.load_ai_runtime_settings()`, ξεκινά τον scheduler και τον κατάλογο, και απαντά `{ok:true}`.
+- Σελίδα: τα 6 βήματα του design §3 με όλο το κείμενο οδηγιών, links στα: https://t.me/BotFather, https://aistudio.google.com/apikey, https://console.groq.com/keys, https://openrouter.ai/keys, https://cloud.cerebras.ai, https://platform.openai.com/api-keys, https://console.anthropic.com. Κουμπιά «Πίσω / Επόμενο», δείκτης βήματος, κλειδιά σε `type=password` με «εμφάνιση». Μετά το save, redirect στο `/` (οθόνη προόδου καταλόγου).
+
+- [ ] **Step 1: Tests (`tests/test_setup.py`)**, με server χωρίς `.env` σε `tmp_path`:
+  - `test_state_needed`: `GET /api/setup/state` → `needed: true`, defaults με `SWITCH_DAILY_AT == "09:00"`.
+  - `test_validate_rejects`: `{"SWITCH_PORT":"99999"}`, `{"SWITCH_DAILY_AT":"9am"}`, `{"FOO":"x"}`, `{"TELEGRAM_BOT_TOKEN":"a\nB=c"}` → `ValueError`.
+  - `test_save_writes_env_0600_and_reloads`: POST save με Telegram και ένα κλειδί Groq → το αρχείο υπάρχει με mode `0o600`, περιέχει `SWITCH_AI_ENABLED=1`, `config.TELEGRAM_CHAT_ID` ενημερώθηκε, και το `GET /api/games` δεν δίνει πια 503.
+  - `test_save_without_ai_disables_ai`: χωρίς κλειδί → `SWITCH_AI_ENABLED=0`.
+  - `test_setup_disabled_after_env_exists`: μετά το save, `GET /api/setup/state` και δεύτερο `POST /api/setup/save` → 404, το `.env` αμετάβλητο (ίδιο hash).
+  - `test_secrets_not_echoed`: καμία απάντηση setup δεν περιέχει το token ή το κλειδί που στάλθηκε, ούτε σε μήνυμα σφάλματος (ψεύτικο `urlopen` που αποτυγχάνει).
+  - `test_wizard_page_smoke` (Playwright headless): η σελίδα φορτώνει χωρίς console errors, και τα 6 βήματα περνούν με «Επόμενο» χωρίς Telegram και AI. Το τελευταίο δείχνει την προειδοποίηση για AI και στη σύνοψη τα κλειδιά κρυμμένα.
+- [ ] **Step 2–4:** Τρέξε (fail), υλοποίησε, `$PY -m pytest -q` → pass.
+- [ ] **Step 5: Commit** `feat: first-run setup wizard that writes .env with guided instructions`
+
+### Task 6: Νέα σελίδα (`index.html`, `app.js`, `app.css`)
 
 **Files:**
 - Create: `switch_watch/web/static/index.html`
@@ -141,26 +175,61 @@
 - Test: `tests/test_ui.py`
 
 **Interfaces:**
-- Consumes: Task 4 API (μόνο αυτό, κανένα άλλο endpoint).
-- Produces: η σελίδα του design §5. Το mockup αναφοράς είναι το `.superpowers/brainstorm/1073742500-1796945699/content/layout-v3.html`.
+- Consumes: Task 4 API, μόνο αυτό.
+- Produces: η σελίδα του design §6 (mockup: `layout-v3`), συν η οθόνη προόδου καταλόγου όταν `catalog_ready == false`.
 
-- [ ] **Step 1: Tests (`tests/test_ui.py`)**, με Playwright headless (`chromium`) και τον server σε port 0 πάνω στο `small_db` του Task 4. Καταγράφεται κάθε `pageerror` και `console` error, και κάθε test τελειώνει με `assert errors == []`:
-  - `test_list_and_tabs`: φορτώνει. Η μπάρα δείχνει «/ 196» ή το σύνολο του fixture. Η καρτέλα «Παρακολουθώ» δείχνει 1 γραμμή, η «Όλα» όλες.
-  - `test_search_filters`: γράφεις ένα κομμάτι του τίτλου → μένει 1 γραμμή.
-  - `test_panel_with_history`: κλικ στη γραμμή → `role=dialog` ορατό, περιγραφή, ένα `<svg>` με ≥1 `polyline` ή `path` ανά κατάστημα και πίνακας τιμών με «56,23 €» πρώτο. `Esc` κλείνει και η εστίαση επιστρέφει στη γραμμή.
-  - `test_panel_without_history`: στο δεύτερο παιχνίδι εμφανίζεται «Δεν υπάρχει ιστορικό ακόμα».
-  - `test_set_target_and_watch`: στο πάνελ βάζεις στόχο 50 + Enter → το `GET /api/games/<id>` δίνει `target_price == 50` και `status == "wanted"`. Το «✓ Το έχω» → `status == "owned"`.
-  - `test_mobile_panel_fullscreen`: viewport 390×844, το πάνελ ανοίγει με πλάτος ≥ 380px.
-  - `test_no_settings_in_ui`: η σελίδα δεν περιέχει τις λέξεις «AI», «API key», «Auto-Watch», «Ρυθμίσεις».
-- [ ] **Step 2: Τρέξε, πρέπει να αποτύχουν.**
-- [ ] **Step 3: Υλοποίηση** κατά το design §5. Γράφημα: SVG, step-γραμμές ανά (κατάστημα, κατάσταση), διακεκομμένες για μεταχειρισμένα, γραμμή στόχου, διαστήματα 1Μ/3Μ/1Χ/Όλα, υπόμνημα και «χαμηλότερη ποτέ». Ποσά σε μορφή `56,23 €` (`Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'})`). Καρτέλα και ταξινόμηση στο `localStorage`.
-- [ ] **Step 4: Επαλήθευση:** `$PY -m pytest -q` → pass. Μετά, server πάνω σε **αντίγραφο** της πραγματικής βάσης (`mkdir -p /tmp/ui && cp $ROOT/nswitchex_normalized.db /tmp/ui/ && cd /tmp/ui && $PY $ROOT/SwitchExclusiveGames_freellmapi.py` με `SWITCH_PORT=8097`) και screenshots desktop 1440×900 και κινητού 390×844, με ανοιχτό πάνελ για το Link's Awakening. Αποθήκευσέ τα στο `/tmp/ui/*.png` και ανάφερέ τα στο report.
+- [ ] **Step 1: Tests (`tests/test_ui.py`)**, Playwright headless στο `small_db` με `.env`: `test_list_and_tabs`, `test_search_filters`, `test_panel_with_history`, `test_panel_without_history`, `test_set_target_and_watch`, `test_mobile_panel_fullscreen`, `test_no_settings_in_ui`, όπως στο προηγούμενο πλάνο. Επιπλέον `test_catalog_progress_screen`: με 0 games και monkeypatched πρόοδο (`RUNTIME_STATE` task catalog 5/196) εμφανίζεται «Κατεβαίνει ο κατάλογος» και «5/196». Κάθε test τελειώνει με `errors == []`.
+- [ ] **Step 2–4:** Τρέξε (fail), υλοποίησε, `$PY -m pytest -q` → pass. Screenshots desktop 1440×900 και κινητού 390×844, με ανοιχτό πάνελ, από server σε **αντίγραφο** της βάσης του χρήστη σε `/tmp/ui`, με `SWITCH_DATA_DIR=/tmp/ui` και ένα `.env` με `SWITCH_PORT=8097`. Αποθήκευση στο `/tmp/ui/*.png` και αναφορά στο report.
 - [ ] **Step 5: Commit** `feat: collection UI — top bar, cover list, side panel with price history`
 
-### Task 6 (controller): Ενεργοποίηση και ζωντανός έλεγχος
+### Task 7: Docker
 
-- [ ] **Step 1:** Ενημέρωση του `.env.example` με τις μεταβλητές του design §1 (με σχόλια) και commit.
-- [ ] **Step 2:** Ο χρήστης δημιουργεί bot στον @BotFather και βάζει `TELEGRAM_BOT_TOKEN` και `TELEGRAM_CHAT_ID` στο `.env`. Για το chat id: στέλνει ένα μήνυμα στο bot και ο controller διαβάζει το `getUpdates`. `--telegram-test` → μήνυμα στο κινητό του.
-- [ ] **Step 3:** `--install-timer` → `systemctl --user list-timers switch-watch.timer` δείχνει επόμενη εκτέλεση στις 09:00.
-- [ ] **Step 4:** Για δοκιμή, βάζει στόχο σε δύο Zelda λίγο πάνω από την τρέχουσα τιμή, και τρέχει `systemctl --user start switch-watch.service` → έρχεται ένα μήνυμα ανά παιχνίδι. Ένα δεύτερο start δεν στέλνει τίποτα (μη-επανάληψη). `journalctl --user -u switch-watch` χωρίς σφάλματα.
-- [ ] **Step 5:** Το UI στην πραγματική βάση, έλεγχος με το μάτι σε desktop και κινητό.
+**Files:**
+- Create: `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `requirements.txt` (ίδιες ακριβείς εκδόσεις με το `Pipfile`)
+- Test: `tests/test_docker_files.py` (στατικός έλεγχος)
+
+**Interfaces:**
+- Produces: image που τρέχει τον UI server ως non-root `app` (UID 1000), `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`, `HEALTHCHECK` (curl ή python στο `/`). Το entrypoint περνά τα ορίσματα στο CLI. Compose όπως στο design §7.
+
+- [ ] **Step 1: Test (`tests/test_docker_files.py`)**: το compose δημοσιεύει **μόνο** `127.0.0.1:8080:8080`, έχει `./data:/data`, `TZ`, `restart: unless-stopped` και `shm_size`. Το `.dockerignore` περιέχει `data/`, `.env`, `*.db*`, `.git`. Οι εκδόσεις στο `requirements.txt` ταιριάζουν με το `Pipfile`.
+- [ ] **Step 2: Υλοποίηση.** Διάλεξε το tag του Playwright image που ταιριάζει με `playwright==1.65.3`. Τρέξε `playwright install chromium` στο build.
+- [ ] **Step 3: Επαλήθευση με πραγματικό Docker (δικό σου, με άδειο φάκελο):**
+  ```bash
+  docker compose build
+  mkdir -p /tmp/dk-data && DATA=/tmp/dk-data docker compose -p switchtest run -d --service-ports -v /tmp/dk-data:/data app
+  ```
+  (ή ισοδύναμο `docker run` με `-v $(mktemp -d):/data -p 127.0.0.1:18080:8080`). Μετά:
+  - `curl -s -H 'Host: localhost' http://127.0.0.1:18080/` περιέχει τον wizard,
+  - `curl -s -H 'Host: evil.example' …` → 403,
+  - `docker inspect --format '{{.State.Health.Status}}'` → `healthy`,
+  - `ls -ln` στον φάκελο δεδομένων δείχνει αρχεία με UID 1000.
+
+  Σταμάτα και σβήσε το container. **Μην** χρησιμοποιήσεις το `./data` του χρήστη. Σημείωση για Docker Desktop: ο φάκελος πρέπει να είναι σε shared path, π.χ. κάτω από το `$HOME`, όχι στο `/tmp`.
+- [ ] **Step 4: Commit** `feat: Dockerfile and compose for a self-contained deployment`
+
+### Task 8: Open source: README, LICENSE, `.env.example`, καθάρισμα
+
+**Files:**
+- Create: `LICENSE` (MIT, κάτοχος από `git config user.name`, έτος 2026), `README.md`
+- Modify: `.env.example` (όλες οι μεταβλητές του design §1 με σχόλια, ίδια μορφή με το `render_env`), `docs/specs/*`, `docs/plans/*` (προσωπικές απόλυτες διαδρομές `/home/...` → `<repo>` / `<venv>`)
+- Test: `tests/test_repo_hygiene.py`
+
+**Interfaces:**
+- Produces: README με όλες τις ενότητες του design §8, με εντολές που δοκιμάστηκαν στο Task 7 και ένα screenshot (`docs/screenshot.png` από το Task 6, πάνω σε συνθετικά ή δικά σου δεδομένα χωρίς προσωπικές σημειώσεις).
+
+- [ ] **Step 1: Test (`tests/test_repo_hygiene.py`)**:
+  - κανένα tracked αρχείο (`git ls-files`) δεν ταιριάζει με `*.db`, `.env`, `data/`, `profile/`,
+  - κανένα tracked αρχείο δεν περιέχει `/home/` ή patterns κλειδιών (`sk-[A-Za-z0-9]{20,}`, `AIza[0-9A-Za-z_-]{30,}`, `gsk_[A-Za-z0-9]{20,}`, `\d{8,10}:[A-Za-z0-9_-]{30,}` για token Telegram),
+  - κάθε μεταβλητή που διαβάζει το `config.py` υπάρχει στο `.env.example`,
+  - κάθε flag του `--help` αναφέρεται στο README.
+- [ ] **Step 2: Υλοποίηση.** Έλεγχος ιστορικού: `git log --all -p | grep -E '<τα patterns>'` → κενό. Καταγράφεται στο report.
+- [ ] **Step 3: Επαλήθευση:** `$PY -m pytest -q` → pass.
+- [ ] **Step 4: Commit** `docs: full README, MIT license, complete .env.example`
+
+### Task 9 (controller): Μεταφορά των δεδομένων του χρήστη και ζωντανός έλεγχος
+
+- [ ] **Step 1:** Μεταφορά: `nswitchex_normalized.db` → `data/switch.db`, `.playwright_profile/` → `data/profile/`, `.env` → `data/.env`. Επαλήθευση ότι το UI φορτώνει τη συλλογή, 196 games, 195 εικόνες.
+- [ ] **Step 2:** `docker compose up -d --build` με το `./data` του χρήστη → `http://localhost:8080` δείχνει τη λίστα και το `healthy`. Μία σάρωση από το container (`docker compose run --rm app --check-game "The Legend of Zelda: Echoes of Wisdom" --check-store Skroutz`) → `found`. Αυτό επιβεβαιώνει ότι τα cookies του profile ισχύουν και από το container.
+- [ ] **Step 3:** Wizard σε ξεχωριστό, άδειο φάκελο δεδομένων: περπάτημα και των 6 βημάτων και screenshots. Αν ο χρήστης δώσει token, γίνεται και «Βρες το chat id» και «Στείλε δοκιμαστικό».
+- [ ] **Step 4:** Telegram στο κανονικό setup του χρήστη, με τις μεταβλητές στο `data/.env` και `--telegram-test`. Για δοκιμή, στόχος σε ένα Zelda λίγο πάνω από την τρέχουσα τιμή και `docker compose run --rm app --daily` → ένα μήνυμα. Δεύτερο τρέξιμο → κανένα.
+- [ ] **Step 5:** Έλεγχος με το μάτι σε desktop και κινητό.
