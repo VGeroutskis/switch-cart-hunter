@@ -85,7 +85,9 @@ function rowFor(g) {
     priceCell(g, g.best_new, "νέο"), priceCell(g, g.best_used, "μεταχ."));
   const watching = g.status === "wanted";
   const watch = h("button", { type: "button", class: "watch", "aria-pressed": String(watching), title: watching ? "Σταμάτα την παρακολούθηση" : "Παρακολούθηση", "aria-label": `Παρακολούθηση: ${g.title}`, onclick: () => setStatus(g.id, watching ? "none" : "wanted", `li[data-id="${g.id}"] .watch`) }, "👁");
-  return h("li", { "data-id": g.id, class: g.status === "owned" ? "owned" : "" }, open, watch);
+  const owned = g.status === "owned";
+  const own = h("button", { type: "button", class: "watch own", "aria-pressed": String(owned), title: owned ? "Βγάλε το από τη συλλογή" : "Το έχω", "aria-label": `Το έχω: ${g.title}`, onclick: () => setStatus(g.id, owned ? "none" : "owned", `li[data-id="${g.id}"] .own`) }, "✓");
+  return h("li", { "data-id": g.id, class: owned ? "owned" : "" }, open, h("div", { class: "row-actions" }, watch, own));
 }
 
 function renderList(focusSel) {

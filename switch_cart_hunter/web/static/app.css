@@ -35,13 +35,15 @@ input,select{background:var(--bg);border:1px solid var(--line2);border-radius:8p
 #notice{padding:0 16px;margin:8px 0}
 #notice:empty{display:none}
 #list{list-style:none;margin:0;padding:8px 16px;max-width:900px}
-#list li{display:grid;grid-template-columns:1fr 40px;gap:6px;align-items:center;border-top:1px solid #1c2640}
+#list li{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;border-top:1px solid #1c2640}
+.row-actions{display:flex;flex-direction:column;gap:4px}
 #list li.owned .open{opacity:.55}
 .open{display:grid;grid-template-columns:110px 1fr 96px 96px;gap:10px;align-items:center;text-align:left;background:none;border-radius:6px;padding:8px 6px;width:100%}
 .open:hover{background:#16214a}
 .open img,.noimg{width:110px;height:62px;object-fit:cover;border-radius:6px;background:var(--card)}
 .info{min-width:0}
-.info b{display:block;overflow-wrap:anywhere}
+.info b,.info>span{display:block;overflow-wrap:anywhere}
+.info .badge{display:inline-block;margin-top:2px}
 .badge{font-size:11px;background:#13301f;color:var(--good);border-radius:10px;padding:1px 7px}
 .price b.good{color:var(--good)}
 .watch{padding:3px 6px;background:none;border:1px solid #33416a;opacity:.6}
@@ -52,7 +54,10 @@ input,select{background:var(--bg);border:1px solid var(--line2);border-radius:8p
 #list.grid .open>img,#list.grid .noimg{grid-column:1/-1;width:100%;height:auto;aspect-ratio:16/9;border-radius:10px 10px 0 0}
 #list.grid .info{grid-column:1/-1}
 #list.grid .info,#list.grid .price{padding:0 10px}
-#list.grid .watch{position:absolute;top:6px;right:6px;background:#0b1020cc;opacity:1}
+#list.grid .row-actions{position:absolute;top:6px;right:6px;flex-direction:row}
+#list.grid .watch{background:#0b1020cc;opacity:1}
+#list.grid .watch[aria-pressed=true]{background:var(--sel)}
+.own[aria-pressed=true],#list.grid .own[aria-pressed=true]{color:var(--good);border-color:#1f6b3a}
 #catalog{max-width:480px;margin:20vh auto;padding:0 16px;text-align:center}
 #panel{position:fixed;top:0;right:0;bottom:0;width:min(46%,560px);min-width:380px;background:#101a36;border-left:1px solid var(--line2);box-shadow:-12px 0 30px #0008;padding:14px 16px;overflow-y:auto;z-index:3}
 .p-head{display:flex;justify-content:space-between;align-items:start;gap:8px}

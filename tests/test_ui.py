@@ -137,6 +137,21 @@ def test_set_target_and_watch(small_db, open_page, serve):
     assert errors == []
 
 
+def test_owned_toggle_on_the_card(small_db, open_page, serve):
+    page, errors = open_page()
+    page.click("#tab-all")
+    own = "#list li:has-text('Game Two') .own"
+    assert page.get_attribute(own, "aria-pressed") == "false"
+    with page.expect_response(lambda r: r.request.method == "POST"):
+        page.click(own)
+    assert api(serve, "/api/games/2")["status"] == "owned"
+    page.wait_for_selector(f"{own}[aria-pressed=true]")
+    with page.expect_response(lambda r: r.request.method == "POST"):
+        page.click(own)
+    assert api(serve, "/api/games/2")["status"] == "none"
+    assert errors == []
+
+
 def test_mobile_panel_fullscreen(small_db, open_page):
     page, errors = open_page({"width": 390, "height": 844})
     page.click("#tab-all")
