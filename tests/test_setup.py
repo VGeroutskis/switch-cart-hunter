@@ -13,8 +13,8 @@ from switch_cart_hunter.web import server
 from switch_cart_hunter.web.server import CollectionHandler
 
 _REAL_URLOPEN = urllib.request.urlopen  # the tests patch urlopen for the server; the client must keep the real one
-TOKEN = "123456789:AAFakeTokenValueForTestsOnly_xyz"
-GROQ_KEY = "gsk_FAKEKEYFORTESTS0123456789"
+TOKEN = "123456789:AAFakeTokenForTests_xyz"
+GROQ_KEY = "gsk_FAKEKEY0123456789"
 
 
 @pytest.fixture
