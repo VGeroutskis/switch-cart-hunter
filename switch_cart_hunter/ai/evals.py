@@ -1,5 +1,4 @@
 import json
-import threading
 
 from switch_cart_hunter.ai import models
 from switch_cart_hunter.ai import providers
@@ -113,20 +112,3 @@ def run_ai_eval_suite() -> dict:
         providers.AI_RUNTIME["last_eval_summary"] = summary
     return summary
 
-
-def start_ai_eval_thread():
-    with providers.AI_CONFIG_LOCK:
-        if providers.AI_RUNTIME.get("eval_running"):
-            return False
-        providers.AI_RUNTIME["eval_running"] = True
-    def runner():
-        try:
-            run_ai_eval_suite()
-        except Exception as exc:
-            with providers.AI_CONFIG_LOCK:
-                providers.AI_RUNTIME["last_error"] = f"Eval: {type(exc).__name__}: {exc}"
-        finally:
-            with providers.AI_CONFIG_LOCK:
-                providers.AI_RUNTIME["eval_running"] = False
-    threading.Thread(target=runner, daemon=True).start()
-    return True

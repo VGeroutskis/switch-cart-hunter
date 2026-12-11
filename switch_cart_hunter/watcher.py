@@ -291,76 +291,6 @@ def execute_pair_tasks(
         state.end_progress()
 
 
-def run_queue_price_watcher(
-    queue_entries: list[dict],
-    workers: int | None = None,
-    visible: bool = DEFAULT_VISIBLE,
-    force_refresh: bool = False,
-):
-    workers = workers or config.WORKERS
-    with state.PRICES_LOCK:
-        with state.STATE_LOCK:
-            state.RUNTIME_STATE["prices_running"] = True
-        try:
-            game_ids = list({int(e["game_id"]) for e in queue_entries if e.get("store_ids")})
-            store_ids = list({int(sid) for e in queue_entries for sid in e.get("store_ids", [])})
-            if not game_ids or not store_ids:
-                return
-
-            with state.DB_LOCK:
-                conn = db.get_db_connection()
-                g_ph = ",".join("?" for _ in game_ids)
-                games_map = {
-                    r["id"]: dict(r)
-                    for r in conn.execute(
-                        f"""
-                        SELECT g.id, g.title, uc.target_price
-                        FROM games g
-                        LEFT JOIN user_collection uc ON g.id = uc.game_id
-                        WHERE g.id IN ({g_ph})
-                        """,
-                        tuple(game_ids),
-                    ).fetchall()
-                }
-                s_ph = ",".join("?" for _ in store_ids)
-                stores_map = {
-                    r["id"]: dict(r)
-                    for r in conn.execute(
-                        f"SELECT id, name, condition_type FROM stores WHERE id IN ({s_ph}) ORDER BY id ASC",
-                        tuple(store_ids),
-                    ).fetchall()
-                }
-                conn.close()
-
-            seen_pairs = set()
-            tasks = []
-            for entry in queue_entries:
-                gid = int(entry["game_id"])
-                game = games_map.get(gid)
-                if not game:
-                    continue
-                for sid in entry.get("store_ids", []):
-                    sid_int = int(sid)
-                    store = stores_map.get(sid_int)
-                    if not store:
-                        continue
-                    pair_key = (gid, sid_int)
-                    if pair_key not in seen_pairs:
-                        seen_pairs.add(pair_key)
-                        tasks.append((game, store))
-
-            execute_pair_tasks(
-                tasks,
-                workers=workers,
-                visible=visible,
-                update_global_ts=False,
-                force_refresh=force_refresh,
-            )
-        finally:
-            with state.STATE_LOCK:
-                state.RUNTIME_STATE["prices_running"] = False
-
-
 def run_parallel_price_watcher(
     workers: int | None = None,
     visible: bool = DEFAULT_VISIBLE,
@@ -504,12 +434,6 @@ def profile_login_flow(urls: list[str]):
         input("\n>>> Σε κάθε καρτέλα κάνε login ή πέρασε τον έλεγχο που σου ζητά, και πάτα ENTER εδώ όταν τελειώσεις... ")
         context.close()
     print("Τα cookies αποθηκεύτηκαν στο profile.")
-
-
-def run_watchlist_check(force_refresh: bool) -> None:
-    """Price check of the wanted games ("⚡ Έλεγχος τώρα"). Raises RunBusy if another run holds the lock."""
-    with run_lock(wait_seconds=0):
-        run_parallel_price_watcher(scope="wanted", force_refresh=force_refresh)
 
 
 def run_daily(notify: Callable[[], int] | None = None) -> None:

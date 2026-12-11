@@ -83,7 +83,7 @@ def run_action(args):
             watcher.run_parallel_price_watcher(visible=args.visible)
         return
 
-    server.run_ui_server(visible=args.visible)
+    server.run_ui_server()
 
 
 if __name__ == "__main__":

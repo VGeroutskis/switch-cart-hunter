@@ -64,7 +64,7 @@ def test_migration_rollback_keeps_column(old_db, monkeypatch):
     assert not old_db.in_transaction
 
 
-def test_img_route(old_db):
+def test_img_route(old_db, env_file):
     db.migrate_images_to_db(old_db)
     db.save_game_image(old_db, 1, DATA, "image/jpeg", None)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), CollectionHandler)
