@@ -1,5 +1,6 @@
 import os
 import re
+import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +53,8 @@ def reload() -> None:
     DATA_DIR = Path(os.environ.get("SWITCH_DATA_DIR") or REPO_ROOT / "data")
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     ENV_PATH, DB_PATH, PROFILE_DIR, LOCK_PATH = DATA_DIR / ".env", DATA_DIR / "switch.db", DATA_DIR / "profile", DATA_DIR / ".run.lock"
+    if hasattr(time, "tzset"):  # a TZ loaded from .env only takes effect in-process after this
+        time.tzset()
     HOST = os.environ.get("SWITCH_HOST") or "127.0.0.1"
     PORT = env_int("SWITCH_PORT", 8080, 1, 65535)
     WORKERS = env_int("SWITCH_WORKERS", 10, 1, 12)

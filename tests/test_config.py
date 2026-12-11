@@ -1,3 +1,4 @@
+import time
 import pytest
 
 from switch_cart_hunter import config, db
@@ -117,3 +118,18 @@ def test_synthetic_db_n_games(synthetic_db):
     assert conn.execute("SELECT COUNT(*) FROM games").fetchone()[0] == 196
     assert conn.execute("SELECT COUNT(*) FROM stores").fetchone()[0] == 10
     conn.close()
+
+
+def test_tz_from_env_file_applies_after_reload(data_dir):
+    import os
+    old = os.environ.pop("TZ", None)
+    try:
+        config.ENV_PATH.write_text("TZ=UTC\n")
+        assert config.load_env()
+        config.reload()
+        assert time.tzname == ("UTC", "UTC")
+    finally:
+        os.environ.pop("TZ", None)
+        if old is not None:
+            os.environ["TZ"] = old
+        time.tzset()

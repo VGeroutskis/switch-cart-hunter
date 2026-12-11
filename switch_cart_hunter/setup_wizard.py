@@ -36,10 +36,10 @@ def _check(key: str, kind: str, value: str) -> str:
     label = _LABELS.get(key, "Το κλειδί " + key)
     if kind == "int_range":
         lo, hi = _RANGES[key]
-        if not re.fullmatch(r"\d{1,9}", value) or not lo <= int(value) <= hi:
+        if not re.fullmatch(r"\d{1,9}", value, re.ASCII) or not lo <= int(value) <= hi:
             raise ValueError(f"{key}: ακέραιος από {lo} έως {hi}")
     elif kind == "hhmm":
-        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value, re.ASCII):
             raise ValueError(f"{label} πρέπει να είναι της μορφής ΩΩ:ΛΛ, π.χ. 09:00")
     elif kind == "tz":
         try:
@@ -49,18 +49,21 @@ def _check(key: str, kind: str, value: str) -> str:
         except Exception:
             raise ValueError(f"{label} δεν είναι έγκυρη (π.χ. Europe/Athens)") from None
     elif kind == "secret":
-        if not re.fullmatch(r"[A-Za-z0-9_.:~+/-]{8,300}", value):
+        if not re.fullmatch(r"[A-Za-z0-9_.:~+/=-]{8,300}", value):
             raise ValueError(f"{label} έχει μη έγκυρη μορφή (χωρίς κενά ή ειδικούς χαρακτήρες)")
     elif kind == "chat_id":
-        if not re.fullmatch(r"-?\d{1,20}|@\w{3,64}", value):
+        if not re.fullmatch(r"-?\d{1,20}|@\w{3,64}", value, re.ASCII):
             raise ValueError(f"{label} πρέπει να είναι αριθμός (ή @κανάλι)")
     elif kind == "url":
-        u = urlparse(value)
+        try:
+            u = urlparse(value)
+        except ValueError:
+            raise ValueError(f"{label} πρέπει να είναι διεύθυνση http(s)://…") from None
         if u.scheme not in ("http", "https") or not u.netloc or not re.fullmatch(r"[\x21-\x7e]+", value):
             raise ValueError(f"{label} πρέπει να είναι διεύθυνση http(s)://…")
     elif kind == "models":
         value = ",".join(m.strip() for m in value.split(","))
-        if not re.fullmatch(r"[\w.\-:/]+(,[\w.\-:/]+)*", value):
+        if not re.fullmatch(r"[\w.\-:/]+(,[\w.\-:/]+)*", value, re.ASCII):
             raise ValueError(f"{label}: μοντέλα χωρισμένα με κόμμα, π.χ. groq:όνομα")
     return value
 
@@ -74,8 +77,8 @@ def validate(payload: dict) -> dict[str, str]:
         if not isinstance(raw, (str, int)) or isinstance(raw, bool):
             raise ValueError(f"Μη έγκυρη τιμή για {key}")
         value = str(raw).strip()
-        if any(c in value for c in "\n\r\0="):
-            raise ValueError(f"Μη επιτρεπτός χαρακτήρας στο {key} (αλλαγή γραμμής ή «=»)")
+        if any(c in value for c in "\n\r\0"):  # '=' is fine in values: load_env splits on the first one; keys come from ALLOWED_KEYS
+            raise ValueError(f"Μη επιτρεπτός χαρακτήρας στο {key} (αλλαγή γραμμής)")
         if value:
             out[key] = _check(key, ALLOWED_KEYS[key], value)
     return out
@@ -107,13 +110,19 @@ def write_env(values: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(render_env(values))
+            f.flush()
+            os.fsync(f.fileno())
         try:
             os.link(tmp, config.ENV_PATH)
         except FileExistsError:
             raise
         except OSError:  # shortcut: filesystem without hard links, fall back to an exclusive create (not atomic against readers)
             with os.fdopen(os.open(config.ENV_PATH, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as dst:
-                dst.write(render_env(values))
+                try:
+                    dst.write(render_env(values))
+                except BaseException:
+                    os.unlink(config.ENV_PATH)  # never leave a partial .env: it would end setup mode
+                    raise
     finally:
         os.unlink(tmp)
 
@@ -136,7 +145,7 @@ def test_ai_key(provider: str, key: str, base_url: str | None = None) -> tuple[b
         return False, "Άγνωστος provider"
     url, header, template = spec
     try:
-        key = _check("GROQ_API_KEY", "secret", str(key).strip())
+        key = _check(f"{provider.upper()}_API_KEY", "secret", str(key).strip())
         if provider == "freellmapi":
             url = _check("FREELLMAPI_BASE_URL", "url", (base_url or DEFAULT_FREELLMAPI_URL).strip()).rstrip("/") + "/models"
     except ValueError as exc:

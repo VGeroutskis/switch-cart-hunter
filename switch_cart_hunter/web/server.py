@@ -195,12 +195,14 @@ class CollectionHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": ok, "message": message})
             elif path == "/api/setup/save":
                 setup_wizard.write_env(setup_wizard.validate(data))
-                config.load_env()
-                config.reload()
-                providers.load_ai_runtime_settings()
-                if hasattr(time, "tzset"):
-                    time.tzset()
-                start_background()
+                try:
+                    config.load_env()
+                    config.reload()
+                    providers.load_ai_runtime_settings()
+                    start_background()
+                except Exception:
+                    self._send_json({"ok": False, "message": "Οι ρυθμίσεις αποθηκεύτηκαν, αλλά η εφαρμογή δεν μπόρεσε να τις φορτώσει. Κάνε επανεκκίνηση της εφαρμογής."}, 500)
+                    return
                 self._send_json({"ok": True})
             else:
                 self.send_error(404)
@@ -208,6 +210,8 @@ class CollectionHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "message": str(exc)}, 400)
         except FileExistsError:
             self._send_json({"ok": False, "message": "Οι ρυθμίσεις έχουν ήδη αποθηκευτεί"}, 409)
+        except OSError:
+            self._send_json({"ok": False, "message": "Δεν ήταν δυνατή η εγγραφή του αρχείου ρυθμίσεων. Έλεγξε τα δικαιώματα του φακέλου δεδομένων."}, 500)
 
     def _start_check(self):
         stack = ExitStack()

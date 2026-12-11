@@ -18,10 +18,16 @@ GROQ_KEY = "gsk_FAKEKEYFORTESTS0123456789"
 
 
 @pytest.fixture
-def base_url(monkeypatch, data_dir):
+def bg_calls(monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "start_background", lambda: calls.append(1))  # no scheduler or catalog download in tests
+    return calls
+
+
+@pytest.fixture
+def base_url(monkeypatch, data_dir, bg_calls):
     # save() loads .env into os.environ: keep that out of the real environment
     monkeypatch.setattr(os, "environ", {k: v for k, v in os.environ.items() if k not in setup_wizard.ALLOWED_KEYS})
-    monkeypatch.setattr(server, "start_background", lambda: None)  # no scheduler or catalog download in tests
     db.init_db()
     srv = ThreadingHTTPServer(("127.0.0.1", 0), CollectionHandler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -56,6 +62,8 @@ def test_state_needed(base_url):
     {"SWITCH_DAILY_AT": "9am"},
     {"FOO": "x"},
     {"TELEGRAM_BOT_TOKEN": "a\nB=c"},
+    {"TELEGRAM_BOT_TOKEN": "abcdefgh\0"},
+    {"SWITCH_PORT=1": "x"},
     {"TELEGRAM_BOT_TOKEN": "a\rB"},
     {"TZ": "Not/AZone"},
     {"FREELLMAPI_BASE_URL": "ftp://x"},
@@ -191,3 +199,38 @@ def test_wizard_page_smoke(base_url):
         assert not page.is_visible("#ai-warning")
         assert errors == []
         browser.close()
+
+
+def test_equals_in_values_round_trips(base_url):
+    url, secret = "https://x/v1?a=b&c=d", "abcdEFGH12345678=="
+    assert call(base_url, "/api/setup/save", {"FREELLMAPI_BASE_URL": url, "GROQ_API_KEY": secret})[0] == 200
+    for k in ("FREELLMAPI_BASE_URL", "GROQ_API_KEY"):
+        os.environ.pop(k, None)  # the patched per-test environ
+    assert config.load_env()
+    config.reload()
+    assert os.environ["FREELLMAPI_BASE_URL"] == url and os.environ["GROQ_API_KEY"] == secret
+
+
+def test_background_started_once(base_url, bg_calls):
+    assert call(base_url, "/api/setup/save", {"SWITCH_PORT": "99999"})[0] == 400
+    assert bg_calls == []
+    assert call(base_url, "/api/setup/save", {"GROQ_API_KEY": GROQ_KEY})[0] == 200
+    assert bg_calls == [1]
+    assert call(base_url, "/api/setup/save", {"GROQ_API_KEY": GROQ_KEY})[0] == 404
+    assert bg_calls == [1]
+
+
+def test_save_failures_are_fixed_500s(base_url, monkeypatch):
+    real_write = setup_wizard.write_env
+    monkeypatch.setattr(setup_wizard, "write_env", lambda v: (_ for _ in ()).throw(PermissionError(str(config.ENV_PATH))))
+    status, body = call(base_url, "/api/setup/save", {"GROQ_API_KEY": GROQ_KEY})
+    assert status == 500 and str(config.DATA_DIR) not in body and GROQ_KEY not in body
+    monkeypatch.setattr(setup_wizard, "write_env", real_write)
+    monkeypatch.setattr(server.providers, "load_ai_runtime_settings", lambda: 1 / 0)
+    status, body = call(base_url, "/api/setup/save", {"GROQ_API_KEY": GROQ_KEY})
+    assert status == 500 and "επανεκκίνηση" in body and "ZeroDivision" not in body
+
+
+def test_ai_key_error_names_provider_key_env():
+    ok, msg = setup_wizard.test_ai_key("google", "bad key")
+    assert not ok and "GOOGLE_API_KEY" in msg
