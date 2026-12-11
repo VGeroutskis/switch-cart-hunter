@@ -22,12 +22,17 @@ def _call(method: str, token: str, payload: dict | None = None) -> tuple[dict | 
     )
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read()), ""
+            data = json.loads(resp.read())
+        if not isinstance(data, dict):
+            return None, "μη έγκυρη απάντηση"
+        return data, ""
     except urllib.error.HTTPError as exc:
         try:
             err = json.loads(exc.read()).get("description") or f"HTTP {exc.code}"
         except Exception:
             err = f"HTTP {exc.code}"
+        finally:
+            exc.close()
     except Exception as exc:
         err = f"{type(exc).__name__}: {exc}"
     return None, err.replace(token, "***")

@@ -117,9 +117,14 @@ def test_html_escaped(synthetic_db):
     conn.commit()
     conn.close()
     setup_row(url='https://x/?a=1&b="2"')
+    conn = db.get_db_connection()
+    conn.execute("UPDATE stores SET name = 'V<i>&' WHERE name = 'Vinted'")
+    conn.commit()
+    conn.close()
     send = Sender()
     telegram.notify_targets_hit(send)
     assert "A &lt;b&gt;&amp;&lt;/b&gt; B" in send.sent[0]
+    assert "V&lt;i&gt;&amp;" in send.sent[0]
     assert 'href="https://x/?a=1&amp;b=&quot;2&quot;"' in send.sent[0]
 
 
@@ -200,9 +205,37 @@ def test_daily_failure_sends_type_only_once(synthetic_db, monkeypatch):
     assert sent == ["ο ημερήσιος έλεγχος απέτυχε: ValueError"]
 
 
-def test_telegram_test_flag(monkeypatch, capsys):
-    monkeypatch.setattr(telegram, "send_message", lambda text, *a: (False, "nope"))
+@pytest.mark.parametrize("ok,code", [(True, 0), (False, 1)])
+def test_telegram_test_flag(monkeypatch, capsys, ok, code):
+    monkeypatch.setattr(telegram, "send_message", lambda text, *a: (ok, "msg-out"))
+    monkeypatch.setattr(config, "load_env", lambda *a, **k: None)  # never load a real .env
+    monkeypatch.setattr(db, "init_db", lambda *a, **k: pytest.fail("init_db called"))
     monkeypatch.setattr(sys, "argv", ["prog", "--telegram-test"])
     with pytest.raises(SystemExit) as exc:
         main()
-    assert exc.value.code == 1 and "nope" in capsys.readouterr().out
+    assert exc.value.code == code and "msg-out" in capsys.readouterr().out
+
+
+def test_non_dict_json_is_a_failure_not_a_crash(monkeypatch):
+    _updates(monkeypatch, [1, 2])
+    assert telegram.send_message("hi")[0] is False
+    assert telegram.find_chat_id(TOKEN)[0] is None
+
+
+def test_daily_lock_timeout_logs_and_notifies_once(synthetic_db, monkeypatch, capsys):
+    from contextlib import contextmanager
+
+    from switch_cart_hunter.runlock import RunBusy
+
+    @contextmanager
+    def busy(**k):
+        raise RunBusy()
+        yield
+
+    sent = []
+    monkeypatch.setattr(watcher, "run_lock", busy)
+    monkeypatch.setattr(telegram, "send_message", lambda text, *a: sent.append(text) or (True, ""))
+    with pytest.raises(RunBusy):
+        watcher.run_daily()
+    assert sent == ["ο ημερήσιος έλεγχος απέτυχε: RunBusy"]
+    assert capsys.readouterr().out.count("[Daily]") == 1

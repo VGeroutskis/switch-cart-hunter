@@ -514,15 +514,15 @@ def run_watchlist_check(force_refresh: bool) -> None:
 
 def run_daily(notify: Callable[[], int] | None = None) -> None:
     """Catalog (if stale) -> wanted prices -> notify, under the run lock (waits up to 2h for a running scan)."""
-    with run_lock(wait_seconds=7200):
-        try:
+    try:
+        with run_lock(wait_seconds=7200):
             if time.time() - db.get_meta_ts("last_catalog_run") > config.CATALOG_EVERY_DAYS * 86400:
                 run_catalog_scrape()
             run_parallel_price_watcher(scope="wanted", force_refresh=True)
             if notify:
                 notify()
-        except Exception as exc:
-            print(f"[Daily] Απέτυχε: {type(exc).__name__}: {exc}")
-            if telegram.is_configured():  # type name only: the message text could carry a URL with the token
-                telegram.send_message(f"ο ημερήσιος έλεγχος απέτυχε: {type(exc).__name__}")
-            raise
+    except Exception as exc:
+        print(f"[Daily] Απέτυχε: {type(exc).__name__}: {exc}")
+        if telegram.is_configured():  # type name only: the message text could carry a URL with the token
+            telegram.send_message(f"ο ημερήσιος έλεγχος απέτυχε: {type(exc).__name__}")
+        raise
