@@ -90,8 +90,21 @@ def defaults() -> dict[str, str]:
     }
 
 
+# Old built-in default per optional provider, used when no OpenAI key was given.
+_FALLBACK_MODELS = {"freellmapi": "freellmapi:auto", "google": "google:gemini-3.8-flash", "cerebras": "cerebras:zai-glm-4.7",
+                    "groq": f"groq:{config.GROQ_MODEL}", "openrouter": "openrouter:google/gemini-3.8-flash"}
+
+
+def _chain(values: dict) -> str:
+    chosen = values.get("SWITCH_AI_MODELS")
+    if chosen and chosen != config.DEFAULT_AI_MODELS or values.get("OPENAI_API_KEY"):
+        return chosen or config.DEFAULT_AI_MODELS
+    return next((m for p, m in _FALLBACK_MODELS.items() if values.get(f"{p.upper()}_API_KEY")), config.DEFAULT_AI_MODELS)
+
+
 def render_env(values: dict) -> str:
     """Sections in a fixed order; unset keys stay as commented placeholders. SWITCH_AI_ENABLED follows from the presence of a key."""
+    values = {**values, "SWITCH_AI_MODELS": _chain(values)}
     lines = ["# Δημιουργήθηκε από τον wizard. Μην ανεβάσεις αυτό το αρχείο στο GitHub.", ""]
     for title, keys in SECTIONS:
         lines.append(f"# {title}")

@@ -1,11 +1,11 @@
 "use strict";
 const STEPS = ["Καλωσόρισμα", "Telegram", "AI", "Πρόγραμμα", "Καταστήματα και login", "Σύνοψη"];
 const PROVIDERS = [
+  ["openai", "OPENAI_API_KEY", "OpenAI (gpt-6-luna)", "https://platform.openai.com/api-keys", "κύριο μοντέλο, πληρωμένο"],
   ["google", "GOOGLE_API_KEY", "Google AI Studio", "https://aistudio.google.com/apikey", "έχει δωρεάν επίπεδο"],
   ["groq", "GROQ_API_KEY", "Groq", "https://console.groq.com/keys", "έχει δωρεάν επίπεδο"],
   ["openrouter", "OPENROUTER_API_KEY", "OpenRouter", "https://openrouter.ai/keys", "έχει δωρεάν μοντέλα"],
   ["cerebras", "CEREBRAS_API_KEY", "Cerebras", "https://cloud.cerebras.ai", "έχει δωρεάν επίπεδο"],
-  ["openai", "OPENAI_API_KEY", "OpenAI", "https://platform.openai.com/api-keys", "πληρωμένο"],
   ["anthropic", "ANTHROPIC_API_KEY", "Anthropic", "https://console.anthropic.com", "πληρωμένο"],
   ["freellmapi", "FREELLMAPI_API_KEY", "FreeLLMAPI (τοπικό gateway)", "http://localhost:3001", "το unified key από το dashboard του δικού σου gateway"],
 ];
@@ -29,6 +29,7 @@ async function post(path, body) {
 
 function buildAiRows() {
   const box = $("ai-rows");
+  const more = el("details", {}, el("summary", { textContent: "Προαιρετικοί πάροχοι (εφεδρικοί)" }));
   for (const [id, env, name, url, note] of PROVIDERS) {
     const input = el("input", { id: "key-" + id, type: "password", autocomplete: "off", spellcheck: false });
     input.dataset.env = env;
@@ -52,8 +53,9 @@ function buildAiRows() {
     if (id === "freellmapi") {
       row.append(el("label", { htmlFor: "base-freellmapi", textContent: "Base URL" }), el("input", { id: "base-freellmapi", type: "text", autocomplete: "off" }));
     }
-    box.append(row);
+    (id === "openai" ? box : more).append(row);
   }
+  box.append(more);
 }
 
 function values() {

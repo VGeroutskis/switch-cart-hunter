@@ -7,7 +7,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 GROQ_MODEL = "openai/gpt-oss-120b"
 GROQ_AI_ENABLED = True  # AI activates only when at least one configured provider key exists.
 GROQ_ENABLE_EMBEDDINGS = False  # Optional embeddings remain separate from chat providers.
-_BUILTIN_AI_MODELS = f"freellmapi:auto,google:gemini-3.8-flash,cerebras:zai-glm-4.7,groq:{GROQ_MODEL},openrouter:google/gemini-3.8-flash,google:gemini-3.5-flash-lite"
+_BUILTIN_AI_MODELS = "openai:gpt-6-luna"
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
 
@@ -66,7 +66,7 @@ def reload() -> None:
     TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     DEFAULT_AI_MODELS = os.environ.get("SWITCH_AI_MODELS") or _BUILTIN_AI_MODELS
     # Structured replies stay below common free-tier output-token/minute limits (e.g. Groq 1,000 OTPM).
-    AI_MAX_OUTPUT_TOKENS = env_int("SWITCH_AI_MAX_OUTPUT_TOKENS", 650, 350, 900)
+    AI_MAX_OUTPUT_TOKENS = env_int("SWITCH_AI_MAX_OUTPUT_TOKENS", 2000, 350, 4000)
 
 
 reload()

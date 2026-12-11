@@ -57,7 +57,7 @@ pipenv run python -m switch_cart_hunter
 Εμφανίζεται μόνο όσο δεν υπάρχει `data/.env`. Κάθε βήμα έχει οδηγίες στη σελίδα. Συνοπτικά:
 
 1. **Telegram.** Στο Telegram μίλα στον [@BotFather](https://t.me/BotFather): `/newbot`, δώσε όνομα και username που τελειώνει σε `bot`, αντίγραψε το **token**. Στείλε ένα μήνυμα στο νέο bot σου και πάτα **Βρες το chat id** (ή συμπλήρωσέ το χειροκίνητα). **Στείλε δοκιμαστικό** για έλεγχο. Μπορείς να το παραλείψεις, αλλά τότε δεν θα έρχονται ειδοποιήσεις.
-2. **AI.** Η εφαρμογή χρησιμοποιεί AI για να κρίνει αν μια αγγελία είναι το σωστό παιχνίδι. Συμπλήρωσε όσα κλειδιά έχεις (κανένα δεν είναι υποχρεωτικό, αλλά χωρίς κανένα δεν θα βρίσκονται τιμές). Με το **Δοκίμασε** ελέγχεις κάθε κλειδί.
+2. **AI.** Η εφαρμογή χρησιμοποιεί AI για να κρίνει αν μια αγγελία είναι το σωστό παιχνίδι. Το προεπιλεγμένο μοντέλο είναι το `openai:gpt-6-luna` (θέλει `OPENAI_API_KEY`)· οι άλλοι πάροχοι είναι προαιρετικοί, εφεδρικοί, και μπαίνουν στη σειρά μόνο αν τους ορίσεις στο `SWITCH_AI_MODELS`. Χωρίς κλειδί για κανένα μοντέλο της σειράς το AI απενεργοποιείται και δεν βρίσκονται τιμές. Με το **Δοκίμασε** ελέγχεις κάθε κλειδί.
 
    | Provider | Πού βγαίνει το κλειδί | Δωρεάν επίπεδο |
    |---|---|---|
@@ -126,10 +126,10 @@ docker compose start
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | — | ειδοποιήσεις· αν λείπουν, καμία αποστολή |
 | `GOOGLE_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | — | κλειδιά AI |
 | `FREELLMAPI_API_KEY`, `FREELLMAPI_BASE_URL`, `FREELLMAPI_MODEL` | —, `http://localhost:3001/v1` (Docker: `http://host.docker.internal:3001/v1`), `auto` | τοπικό gateway FreeLLMAPI |
-| `SWITCH_AI_MODELS` | ενσωματωμένη λίστα | σειρά μοντέλων `provider:όνομα`, χωρισμένα με κόμμα |
+| `SWITCH_AI_MODELS` | `openai:gpt-6-luna` | σειρά μοντέλων `provider:όνομα`, χωρισμένα με κόμμα |
 | `SWITCH_AI_ENABLED` | `1` αν υπάρχει κλειδί | ενεργοποίηση AI |
 | `SWITCH_AI_<PROVIDER>_RPM` | ανά provider | αιτήματα ανά λεπτό |
-| `SWITCH_AI_MAX_OUTPUT_TOKENS` | `650` | μέγιστα tokens εξόδου (350-900) |
+| `SWITCH_AI_MAX_OUTPUT_TOKENS` | `2000` | μέγιστα tokens εξόδου (350-4000) |
 | `SWITCH_AI_EMBEDDING_MODEL` | `openai:text-embedding-3-small` | μοντέλο embeddings (θέλει `OPENAI_API_KEY`) |
 | `SWITCH_LOGFIRE` | `0` | Logfire tracing |
 
