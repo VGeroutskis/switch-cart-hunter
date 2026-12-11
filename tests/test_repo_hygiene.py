@@ -8,8 +8,8 @@ from switch_cart_hunter.ai import providers
 
 ROOT = Path(__file__).resolve().parents[1]
 SELF = "tests/test_repo_hygiene.py"
-PERSONAL_PATH = re.compile(r"/home/[a-z]|/Users/[A-Za-z]|[A-Z]:\\\\Users")
-SECRET = re.compile(r"sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|gsk_[A-Za-z0-9]{20,}|\d{8,10}:[A-Za-z0-9_-]{30,}")
+PERSONAL_PATH = re.compile(r"/home/[a-z]|/Users/[A-Za-z]|[A-Z]:\\{1,2}Users")
+SECRET = re.compile(r"\b(?:c?sk)-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|gsk_[A-Za-z0-9]{20,}|\d{8,10}:[A-Za-z0-9_-]{30,}")
 
 
 def tracked() -> list[str]:
@@ -58,7 +58,9 @@ def env_names() -> set[str]:
 def test_every_env_var_is_in_env_example():
     example = read(".env.example")
     assert len(env_names()) > 15  # the regex must keep finding them
-    assert [n for n in sorted(env_names()) if n not in example] == []
+    # SWITCH_DATA_DIR is OS-env only, so .env.example just documents it in a comment
+    assert [n for n in sorted(env_names() - {"SWITCH_DATA_DIR"}) if not re.search(rf"^#? ?{n}=", example, re.M)] == []
+    assert "SWITCH_DATA_DIR" in example
 
 
 def test_every_cli_flag_is_in_readme(tmp_path):

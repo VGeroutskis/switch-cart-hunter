@@ -1,4 +1,5 @@
 import fcntl
+import http.client
 import time
 import urllib.error
 import urllib.request
@@ -37,7 +38,7 @@ def app_is_running(port: int) -> bool:
     """True if anything answers HTTP on 127.0.0.1:port (flock does not cross the Docker bind-mount boundary)."""
     try:
         urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2).close()
-    except urllib.error.HTTPError:
+    except (urllib.error.HTTPError, http.client.HTTPException):  # something answered, just not with a clean 2xx
         return True
     except OSError:
         return False

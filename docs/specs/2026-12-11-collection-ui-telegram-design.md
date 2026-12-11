@@ -199,9 +199,9 @@ Module `switch_cart_hunter/telegram.py`:
 ### 7. Docker
 
 - **`Dockerfile`:**
-  - Playwright Python image και `pip install` από `requirements.txt`. Το `requirements.txt` παράγεται από το `Pipfile` με τις ίδιες ακριβείς εκδόσεις.
-  - `playwright install chromium`.
-  - Non-root χρήστης `app`, `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`.
+  - Βάση `python:3.12-slim` και `pip install` από `requirements.txt`. Το `requirements.txt` παράγεται από το `Pipfile` με τις ίδιες ακριβείς εκδόσεις.
+  - `playwright install --with-deps --no-shell chromium` (μόνο το πλήρες Chromium), μαζί με `tzdata` (να λύνεται το `TZ` του `.env`) και `libatomic1` (για να ξεκινά ο driver του Playwright). Μέγεθος image περίπου 1,8 GB.
+  - Non-root χρήστης `app` (UID 1000), `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`.
   - `HEALTHCHECK` στο `GET /api/summary` (ή `/` στο setup).
   - Το entrypoint είναι ο UI server. Τα CLI commands περνούν ως όρισμα, π.χ. `docker compose run --rm app --check-game …`.
 - **`docker-compose.yml`:** service `app` με **και** `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}` **και** `build: .`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
@@ -213,7 +213,7 @@ Module `switch_cart_hunter/telegram.py`:
   - Το πρώτο package στο GitHub είναι private από προεπιλογή. Το README λέει στον κάτοχο του repo να το κάνει **public** μία φορά (Package settings → Change visibility), αλλιώς οι άλλοι δεν μπορούν να κάνουν pull και το compose πέφτει στο build.
   - **Το placeholder πρέπει να είναι έγκυρο όνομα image**, γιατί αλλιώς το Compose αποτυγχάνει στο parse πριν φτάσει στο build: όχι `<…>`, όχι κεφαλαία. Ο χρήστης είναι `VGeroutskis` (από `gh api user`), οπότε το compose γράφει `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}`. Το προτεινόμενο repo είναι `github.com/VGeroutskis/switch-cart-hunter` (δεν υπάρχει ακόμα). Αν όποιος κάνει fork θέλει δικό του image, ορίζει `SWITCH_IMAGE`.
 - **`.dockerignore`:** `data/`, `.env`, `*.db*`, `.git`, `.superpowers`, `tests/fixtures/raw`, `__pycache__`, `images/`.
-- **Login στα σάιτ με Docker:** `docker compose stop`, μετά στο host `pipenv install` και `SWITCH_DATA_DIR=./data pipenv run python -m switch_cart_hunter --profile-login`, μετά `docker compose start`. Χρησιμοποιεί τον **ίδιο** φάκελο `./data/profile` που βλέπει το container, και δοκιμάστηκε ότι τα cookies διαβάζονται μέσα στο container. Το login αρνείται να ξεκινήσει όσο η εφαρμογή απαντά στο port της (§4), γιατί το flock δεν συντονίζει host και container. Ο wizard (βήμα 5) και το README δίνουν αυτές τις τρεις εντολές με τη σειρά.
+- **Login στα σάιτ με Docker:** `docker compose stop`, μετά στο host `pipenv install`, `pipenv run playwright install chromium` και `SWITCH_DATA_DIR=./data pipenv run python -m switch_cart_hunter --profile-login`, μετά `docker compose start`. Χρησιμοποιεί τον **ίδιο** φάκελο `./data/profile` που βλέπει το container, και δοκιμάστηκε ότι τα cookies διαβάζονται μέσα στο container. Το login αρνείται να ξεκινήσει όσο η εφαρμογή απαντά στο port της (§4), γιατί το flock δεν συντονίζει host και container. Ο wizard (βήμα 5) και το README δίνουν αυτές τις εντολές με τη σειρά.
 - **Εκκίνηση:** πάντα `python -m switch_cart_hunter [ορίσματα]` (πακέτο `switch_cart_hunter`). Στο Dockerfile: `ENTRYPOINT ["python", "-m", "switch_cart_hunter"]`.
 - **UID:** το container τρέχει με UID 1000 από προεπιλογή, ρυθμιζόμενο με `user:` στο compose, ώστε τα αρχεία στο `./data` να ανήκουν στον χρήστη του host.
 

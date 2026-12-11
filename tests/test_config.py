@@ -83,6 +83,8 @@ def test_defaults(monkeypatch):
 def test_ai_settings_from_env_only(synthetic_db, monkeypatch):
     monkeypatch.setenv("SWITCH_AI_MODELS", "google:m1,freellmapi:fusion")
     monkeypatch.setenv("SWITCH_AI_ENABLED", "0")
+    monkeypatch.setitem(providers.AI_RUNTIME, "enabled", True)  # restored after the test
+    monkeypatch.setitem(providers.AI_RUNTIME, "model", "")
     config.reload()
     providers.load_ai_runtime_settings()
     assert providers.AI_RUNTIME["model"] == "google:m1,freellmapi:auto"
