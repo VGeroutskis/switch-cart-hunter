@@ -186,13 +186,18 @@
 ### Task 7: Docker
 
 **Files:**
-- Create: `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `requirements.txt` (ίδιες ακριβείς εκδόσεις με το `Pipfile`)
+- Create: `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `requirements.txt` (ίδιες ακριβείς εκδόσεις με το `Pipfile`), `.github/workflows/docker.yml`
 - Test: `tests/test_docker_files.py` (στατικός έλεγχος)
 
 **Interfaces:**
 - Produces: image που τρέχει τον UI server ως non-root `app` (UID 1000), `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`, `HEALTHCHECK` (curl ή python στο `/`). Το entrypoint περνά τα ορίσματα στο CLI. Compose όπως στο design §7.
 
-- [ ] **Step 1: Test (`tests/test_docker_files.py`)**: το compose δημοσιεύει **μόνο** `127.0.0.1:8080:8080`, έχει `./data:/data`, `TZ`, `restart: unless-stopped` και `shm_size`. Το `.dockerignore` περιέχει `data/`, `.env`, `*.db*`, `.git`. Οι εκδόσεις στο `requirements.txt` ταιριάζουν με το `Pipfile`.
+- [ ] **Step 1: Test (`tests/test_docker_files.py`)**:
+  - το compose δημοσιεύει **μόνο** `127.0.0.1:8080:8080` και έχει `image: ${SWITCH_IMAGE:-ghcr.io/…/switch-exclusives:latest}`, `build: .`, `./data:/data`, `TZ`, `restart: unless-stopped` και `shm_size`,
+  - το `.dockerignore` περιέχει `data/`, `.env`, `*.db*`, `.git`,
+  - οι εκδόσεις στο `requirements.txt` ταιριάζουν με το `Pipfile`,
+  - το workflow έχει jobs `test` και `image` με `needs: test`, `platforms: linux/amd64,linux/arm64`, `permissions` με `packages: write`, και trigger σε `push` στο `main` και σε tags `v*`.
+  - Έλεγχος με απλό text/regex, χωρίς νέα εξάρτηση YAML.
 - [ ] **Step 2: Υλοποίηση.** Διάλεξε το tag του Playwright image που ταιριάζει με `playwright==1.65.3`. Τρέξε `playwright install chromium` στο build.
 - [ ] **Step 3: Επαλήθευση με πραγματικό Docker (δικό σου, με άδειο φάκελο):**
   ```bash
@@ -206,7 +211,9 @@
   - `ls -ln` στον φάκελο δεδομένων δείχνει αρχεία με UID 1000.
 
   Σταμάτα και σβήσε το container. **Μην** χρησιμοποιήσεις το `./data` του χρήστη. Σημείωση για Docker Desktop: ο φάκελος πρέπει να είναι σε shared path, π.χ. κάτω από το `$HOME`, όχι στο `/tmp`.
-- [ ] **Step 4: Commit** `feat: Dockerfile and compose for a self-contained deployment`
+- [ ] **Step 3b: Pull-αλλιώς-build:** σε προσωρινό φάκελο με αντίγραφο του `docker-compose.yml` και `SWITCH_IMAGE=ghcr.io/does-not-exist-<random>/switch-exclusives:latest`, το `docker compose up -d` πρέπει να **χτίσει** το image αντί να αποτύχει. Το output περιέχει `Building` ή `build`, και το container γίνεται healthy. Μετά `docker compose down`.
+- [ ] **Step 3c: Multi-arch build:** `docker buildx build --platform linux/amd64,linux/arm64 .` (χωρίς push) ολοκληρώνεται. Αν δεν υπάρχει QEMU/buildx στο μηχάνημα, γράψε στο report ότι δεν έγινε και γιατί.
+- [ ] **Step 4: Commit** `feat: Docker image (GHCR with local-build fallback) and compose`
 
 ### Task 8: Open source: README, LICENSE, `.env.example`, καθάρισμα
 
