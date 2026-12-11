@@ -172,7 +172,7 @@ def test_setup_required_without_env(call):
     st, page = call("GET", "/")
     assert st == 200 and "Αρχική ρύθμιση" in page
     assert call("GET", "/static/app.css")[0] == 200
-    assert call("POST", "/api/setup/save", {})[0] == 404  # past the guard; Task 5 adds the handlers
+    assert call("POST", "/api/setup/bogus", {})[0] == 404  # past the guard, no such route
 
 
 def test_first_run_starts_catalog(small_db, env_file, monkeypatch):

@@ -1,5 +1,103 @@
 <!doctype html>
 <html lang="el">
+<head>
 <meta charset="utf-8">
-<title>Switch Cart Hunter</title>
-<h1>Αρχική ρύθμιση — σύντομα</h1>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switch Cart Hunter — Αρχική ρύθμιση</title>
+<link rel="stylesheet" href="/static/setup.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main class="wiz">
+  <header>
+    <h1>Switch Cart Hunter</h1>
+    <p id="indicator" class="indicator" aria-live="polite"></p>
+    <progress id="bar" max="6" value="1" aria-hidden="true"></progress>
+  </header>
+
+  <section data-step="1" aria-labelledby="t1">
+    <h2 id="t1">Καλώς ήρθες</h2>
+    <p>Το Switch Cart Hunter κρατά τη συλλογή σου από παιχνίδια Nintendo Switch, ψάχνει κάθε μέρα τις τιμές τους σε ελληνικά καταστήματα και σου στέλνει μήνυμα στο Telegram όταν κάποιο πέσει κάτω από τον στόχο που έβαλες.</p>
+    <h3>Τι θα χρειαστείς</h3>
+    <ul>
+      <li>Έναν λογαριασμό <strong>Telegram</strong> (για τις ειδοποιήσεις).</li>
+      <li>Τουλάχιστον ένα <strong>κλειδί AI</strong> (υπάρχουν δωρεάν επίπεδα): το AI κρίνει αν μια αγγελία είναι το σωστό παιχνίδι για Switch 1.</li>
+    </ul>
+    <p>Η ρύθμιση κρατά περίπου <strong>5 λεπτά</strong>. Τα κλειδιά αποθηκεύονται μόνο στον υπολογιστή σου, στο αρχείο <code>.env</code> (δικαιώματα 0600), και δεν στέλνονται πουθενά εκτός από τον provider τους.</p>
+  </section>
+
+  <section data-step="2" aria-labelledby="t2" hidden>
+    <h2 id="t2">Telegram</h2>
+    <ol>
+      <li>Άνοιξε το <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> στο Telegram.</li>
+      <li>Στείλε του <code>/newbot</code>.</li>
+      <li>Δώσε ένα όνομα για το bot σου, και μετά ένα username που τελειώνει σε <code>bot</code> (π.χ. <code>mySwitchDeals_bot</code>).</li>
+      <li>Αντέγραψε το <strong>token</strong> που σου στέλνει και βάλ' το παρακάτω.</li>
+      <li>Άνοιξε το bot σου, πάτα <strong>Start</strong> και στείλε του ένα μήνυμα. Μετά πάτα <strong>Βρες το chat id</strong>.</li>
+    </ol>
+    <label for="tg-token">Token</label>
+    <div class="row"><input id="tg-token" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA…"><button type="button" class="reveal" data-for="tg-token" aria-label="Εμφάνιση token">εμφάνιση</button></div>
+    <label for="tg-chat">Chat id</label>
+    <div class="row"><input id="tg-chat" type="text" autocomplete="off" spellcheck="false" placeholder="π.χ. 123456789"><button type="button" id="find-chat">Βρες το chat id</button></div>
+    <p class="hint">Μπορείς και να το γράψεις χειροκίνητα.</p>
+    <div class="row"><button type="button" id="tg-test">Στείλε δοκιμαστικό</button><span id="tg-msg" role="status"></span></div>
+    <p id="tg-warning" class="warn" hidden>Χωρίς Telegram δεν θα έρχονται ειδοποιήσεις όταν πέφτει μια τιμή. Μπορείς να προχωρήσεις και να το ρυθμίσεις αργότερα στο <code>.env</code>.</p>
+  </section>
+
+  <section data-step="3" aria-labelledby="t3" hidden>
+    <h2 id="t3">AI</h2>
+    <p>Για να βρει τις τιμές, η εφαρμογή διαβάζει τις αγγελίες των καταστημάτων και ρωτά ένα μοντέλο AI αν η αγγελία είναι όντως το παιχνίδι που ψάχνεις, για Switch 1 (όχι άλλη έκδοση ή άσχετο προϊόν). Βάλε <strong>τουλάχιστον ένα</strong> κλειδί. Δεν χρειάζονται όλα.</p>
+    <div id="ai-rows"></div>
+    <label for="ai-models">Σειρά μοντέλων (χρησιμοποιούνται μόνο όσα έχουν κλειδί)</label>
+    <input id="ai-models" type="text" autocomplete="off" spellcheck="false">
+    <p id="ai-warning-step" class="warn" hidden><strong>Χωρίς κλειδί AI η εύρεση τιμών δεν θα δουλεύει.</strong> Η συλλογή και η watchlist θα δουλεύουν κανονικά.</p>
+  </section>
+
+  <section data-step="4" aria-labelledby="t4" hidden>
+    <h2 id="t4">Πρόγραμμα</h2>
+    <label for="daily-at">Ώρα ημερήσιου ελέγχου</label>
+    <input id="daily-at" type="time" required>
+    <label for="tz">Ζώνη ώρας</label>
+    <input id="tz" type="text" autocomplete="off" spellcheck="false" placeholder="Europe/Athens">
+    <label for="catalog-days">Κάθε πόσες μέρες ανανεώνεται ο κατάλογος παιχνιδιών</label>
+    <input id="catalog-days" type="number" min="1" max="365">
+  </section>
+
+  <section data-step="5" aria-labelledby="t5" hidden>
+    <h2 id="t5">Καταστήματα και login <span class="tag">προαιρετικό</span></h2>
+    <p>Η εφαρμογή κρατά ένα δικό της προφίλ browser, ώστε να θυμάται τα login και τα «πέρασμα ελέγχου» (cookies) των καταστημάτων.</p>
+    <ul>
+      <li>Θέλουν login ή πέρασμα ελέγχου: <strong>Skroutz, BestPrice, Insomnia, Facebook Marketplace</strong>.</li>
+      <li>Δεν δουλεύουν: το <strong>eBay.de</strong> μπλοκάρει την αυτοματοποιημένη αναζήτηση, και το <strong>Car.gr</strong> μπλοκάρει κάποιες IP.</li>
+    </ul>
+    <p>Αυτό μπορεί να γίνει και αργότερα. Άνοιξε τα σάιτ με ένα παράθυρο browser και κάνε login ή πέρασε τον έλεγχο με το χέρι.</p>
+    <h3>Με Docker</h3>
+    <ol>
+      <li>Σταμάτα την εφαρμογή:<pre>docker compose stop</pre></li>
+      <li>Στον υπολογιστή σου (εκτός container), από τον φάκελο του project:<pre>pipenv install
+SWITCH_DATA_DIR=./data pipenv run python -m switch_cart_hunter --profile-login</pre></li>
+      <li>Ξεκίνα ξανά την εφαρμογή:<pre>docker compose start</pre></li>
+    </ol>
+    <h3>Χωρίς Docker</h3>
+    <pre>python -m switch_cart_hunter --profile-login</pre>
+    <p class="hint">Η εντολή αρνείται να ξεκινήσει όσο η εφαρμογή τρέχει.</p>
+  </section>
+
+  <section data-step="6" aria-labelledby="t6" hidden>
+    <h2 id="t6">Σύνοψη</h2>
+    <p>Αυτά θα γραφτούν στο <code>.env</code>:</p>
+    <dl id="summary"></dl>
+    <p id="ai-warning" class="warn" hidden><strong>Δεν έβαλες κλειδί AI: η εύρεση τιμών δεν θα δουλεύει.</strong> Η συλλογή και η watchlist θα δουλεύουν.</p>
+    <p id="tg-warning-summary" class="warn" hidden>Δεν έβαλες Telegram: δεν θα έρχονται ειδοποιήσεις.</p>
+    <p id="save-error" class="err" role="alert" hidden></p>
+    <button type="button" id="save" class="primary">Αποθήκευση και έναρξη</button>
+  </section>
+
+  <nav class="nav">
+    <button type="button" id="back">Πίσω</button>
+    <button type="button" id="next" class="primary">Επόμενο</button>
+  </nav>
+</main>
+<script src="/static/setup.js"></script>
+</body>
+</html>
