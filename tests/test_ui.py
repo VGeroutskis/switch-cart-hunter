@@ -185,7 +185,7 @@ def test_no_settings_in_ui(small_db, open_page):
     page.click("#list li:has-text('Zelda Test') .open")
     page.wait_for_selector("[role=dialog]")
     text = page.inner_text("body")
-    for word in ("AI", "API key", "Auto-Watch", "Ρυθμίσεις"):
+    for word in ("API key", "Auto-Watch", "Ρυθμίσεις", "SWITCH_", "μοντέλ", "κλειδ", "AI status"):
         assert word not in text
     assert errors == []
 
@@ -265,4 +265,23 @@ def test_slash_focuses_search_and_chip_filters(small_db, open_page):
     assert page.evaluate("document.activeElement.id") == "search"
     page.click("#bar-below")
     assert rows(page) == 1
+    assert errors == []
+
+
+def test_ai_cost_shown(small_db, open_page):
+    page, errors = open_page()
+    page.click("#tab-all")
+    page.click("#list li:has-text('Zelda Test') .open")
+    page.wait_for_selector("[role=dialog]")
+    assert "—" in page.inner_text("#p-ai-cost")
+    page.close()
+    _sql("INSERT INTO ai_usage (run_id, game_id, store_id, model, input_tokens, output_tokens, cost_usd) VALUES (1, 1, 1, 'm', 1, 1, 0.0012)")
+    _sql("INSERT INTO app_meta (key, value) VALUES ('last_prices_run_id', '1')")
+    page, errors = open_page()
+    page.wait_for_selector("#bar-ai b")
+    assert "$" in page.inner_text("#bar-ai")
+    page.click("#tab-all")
+    page.click("#list li:has-text('Zelda Test') .open")
+    page.wait_for_selector("[role=dialog]")
+    assert "$" in page.inner_text("#p-ai-cost")
     assert errors == []

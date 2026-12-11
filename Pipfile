@@ -6,6 +6,7 @@ name = "pypi"
 [packages]
 pydantic-ai-slim = {version = "==2.80.0", extras = ["openai", "google", "groq", "anthropic"]}
 pydantic-evals = "==2.80.0"
+genai-prices = "==0.3.0"
 playwright = "==1.65.3"
 beautifulsoup4 = "==4.15.0"
 logfire-api = "==6.2.0"

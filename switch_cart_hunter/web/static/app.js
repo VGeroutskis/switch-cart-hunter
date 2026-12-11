@@ -2,6 +2,8 @@
 // No innerHTML anywhere: titles, descriptions and store names come from the web and are untrusted.
 const $ = (id) => document.getElementById(id);
 const eur = new Intl.NumberFormat("el-GR", { style: "currency", currency: "EUR" });
+const usd = new Intl.NumberFormat("el-GR", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
+const money = (v) => (v == null ? "—" : usd.format(v));
 const when = (iso) => (iso ? new Date(iso).toLocaleString("el-GR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : "—");
 const COND = { New: "νέο", Used: "μεταχ." };
 const COLORS = ["#60a5fa", "#a78bfa", "#f472b6", "#fb923c", "#2dd4bf", "#a3e635", "#f87171", "#94a3b8", "#fbbf24", "#38bdf8"];
@@ -113,6 +115,7 @@ async function renderSummary() {
   bold($("bar-watching"), "👁 Παρακολουθώ ", m.watching);
   bold($("bar-below"), "🎯 Κάτω από στόχο ", m.below_target);
   bold($("bar-cost"), "💶 Watchlist ", eur.format(m.watchlist_cost));
+  $("bar-ai").replaceChildren("🤖 AI: τελευταίος ", h("b", {}, money(m.ai_cost_last_run_usd)), " · μήνας ", h("b", {}, money(m.ai_cost_month_usd)));
   $("bar-times").textContent = `⏱ τελευταίος ${when(m.last_check)} · επόμενος ${when(m.next_check)}`;
 }
 
@@ -163,6 +166,7 @@ function renderPanel() {
   const d = detail;
   $("p-title").textContent = d.title;
   $("p-meta").textContent = [d.developer, d.year, d.metascore != null && `★ ${d.metascore}`, d.main_hours != null && `${d.main_hours} ώρες`].filter(Boolean).join(" · ");
+  $("p-ai-cost").textContent = `Κόστος AI: τελευταίος έλεγχος ${money(d.ai_cost_last_usd)} · σύνολο ${money(d.ai_cost_total_usd)}`;
   const p = d.players || {};
   const facts = [d.publisher && `Εκδότης: ${d.publisher}`, d.cart_code && `Κωδικός: ${d.cart_code}`, d.msrp != null && `MSRP: ${eur.format(d.msrp)}`,
     p.local && `Τοπικοί παίκτες: ${p.local}`, p.online && `Online παίκτες: ${p.online}`].filter(Boolean);

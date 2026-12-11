@@ -90,9 +90,24 @@ def defaults() -> dict[str, str]:
     }
 
 
+# Old built-in default per optional provider, used when no OpenAI key was given.
+FALLBACK_MODELS = {"freellmapi": "freellmapi:auto", "google": "google:gemini-3.8-flash", "cerebras": "cerebras:zai-glm-4.7",
+                    "groq": f"groq:{config.GROQ_MODEL}", "openrouter": "openrouter:google/gemini-3.8-flash",
+                   "anthropic": "anthropic:claude-haiku-5-5"}  # official ID: platform.claude.com/docs/en/models/haiku-5-5/overview
+
+
+def _chain(values: dict) -> str:
+    chosen = values.get("SWITCH_AI_MODELS")
+    if chosen and chosen != config.DEFAULT_AI_MODELS or values.get("OPENAI_API_KEY"):
+        return chosen or config.DEFAULT_AI_MODELS
+    return next((m for p, m in FALLBACK_MODELS.items() if values.get(f"{p.upper()}_API_KEY")), config.DEFAULT_AI_MODELS)
+
+
 def render_env(values: dict) -> str:
     """Sections in a fixed order; unset keys stay as commented placeholders. SWITCH_AI_ENABLED follows from the presence of a key."""
-    lines = ["# Δημιουργήθηκε από τον wizard. Μην ανεβάσεις αυτό το αρχείο στο GitHub.", ""]
+    values = {**values, "SWITCH_AI_MODELS": _chain(values)}
+    lines = ["# Δημιουργήθηκε από τον wizard. Μην το ανεβάσεις στο GitHub.",
+             "# Οι γραμμές με # είναι κενές/προαιρετικές: αφαίρεσε το # για να τις ενεργοποιήσεις.", ""]
     for title, keys in SECTIONS:
         lines.append(f"# {title}")
         lines += [f"{k}={values[k]}" if values.get(k) else f"# {k}=" for k in keys]

@@ -162,6 +162,21 @@ CREATE TABLE IF NOT EXISTS telegram_notifications (
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_tg_game_store_url ON telegram_notifications(game_id, store_id, listing_url, price_eur);
+
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL,
+    game_id INTEGER,
+    store_id INTEGER,
+    model TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_game_run ON ai_usage(game_id, run_id);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_run ON ai_usage(run_id);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage(created_at);
 """
 
 INITIAL_STORES = [

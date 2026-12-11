@@ -135,3 +135,19 @@ def test_tz_from_env_file_applies_after_reload(data_dir):
         if old is not None:
             os.environ["TZ"] = old
         time.tzset()
+
+
+def test_output_token_cap(monkeypatch):
+    for raw, expected in ((None, 2000), ("4000", 4000), ("9000", 4000), ("100", 350)):
+        if raw is None:
+            monkeypatch.delenv("SWITCH_AI_MAX_OUTPUT_TOKENS", raising=False)
+        else:
+            monkeypatch.setenv("SWITCH_AI_MAX_OUTPUT_TOKENS", raw)
+        config.reload()
+        assert config.AI_MAX_OUTPUT_TOKENS == expected
+
+
+def test_default_chain_is_luna(monkeypatch):
+    monkeypatch.delenv("SWITCH_AI_MODELS", raising=False)
+    config.reload()
+    assert config.DEFAULT_AI_MODELS == "openai:gpt-6-luna"

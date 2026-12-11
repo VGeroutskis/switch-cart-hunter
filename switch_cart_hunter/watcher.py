@@ -12,6 +12,7 @@ from switch_cart_hunter.config import BASE_URL, CATALOG_PAGE_TIMEOUT_MS, DEFAULT
 from switch_cart_hunter.ai import models
 from switch_cart_hunter.ai import providers
 from switch_cart_hunter.ai import retrieval
+from switch_cart_hunter.ai import usage
 from switch_cart_hunter import catalog
 from switch_cart_hunter import db
 from switch_cart_hunter import state
@@ -126,13 +127,14 @@ def _open_profile(p, visible: bool, user_data_dir: str | None = None):
     return context, (context.pages[0] if context.pages else context.new_page())
 
 
-def _scan_tasks(p, user_data_dir: str, tasks: list[tuple[dict, dict]], visible: bool):
+def _scan_tasks(p, user_data_dir: str, tasks: list[tuple[dict, dict]], visible: bool, run_id: int):
     context, page = _open_profile(p, visible, user_data_dir)
     try:
         for game, store in tasks:
             task_started = time.monotonic()
             try:
-                best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"])
+                with usage.scan_context(run_id, game["id"], store["id"]):
+                    best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"])
                 save_store_result(game, store, best, st_code)
             except Exception as e:
                 print(f"  [!] Σφάλμα στο {game['title']} ({store['name']}): {e}")
@@ -144,7 +146,7 @@ def _scan_tasks(p, user_data_dir: str, tasks: list[tuple[dict, dict]], visible: 
         context.close()
 
 
-def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
+def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool, run_id: int):
     # Each worker scans from its own throwaway copy of the profile, so workers run in parallel.
     # Facebook stays on the real profile, one at a time: a logged-in session should not run 10x at once,
     # and the cookies it refreshes must be kept.
@@ -156,10 +158,10 @@ def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
             with state.PROFILE_LOCK:  # nobody in this process has the real profile open while it is copied
                 copy_profile(config.PROFILE_DIR, profile_copy)
             with models.sync_playwright() as p:
-                _scan_tasks(p, profile_copy, tasks, visible)
+                _scan_tasks(p, profile_copy, tasks, visible, run_id)
     if fb_tasks:
         with state.PROFILE_LOCK, models.sync_playwright() as p:
-            _scan_tasks(p, config.PROFILE_DIR, fb_tasks, visible)
+            _scan_tasks(p, config.PROFILE_DIR, fb_tasks, visible, run_id)
 
 
 def check_pair(game_title: str, store_name: str, visible: bool) -> int:
@@ -230,6 +232,8 @@ def execute_pair_tasks(
             pending_tasks.append((g, st))
 
     started_at = time.time()
+    run_id = int(started_at)
+    db.set_meta_ts("last_prices_run_id", run_id)
     with providers._AI_RUN_DECISIONS_LOCK:
         providers._AI_RUN_DECISIONS.clear()
     with state._RUN_BLOCKED_STORES_LOCK:
@@ -269,7 +273,7 @@ def execute_pair_tasks(
 
     try:
         with ThreadPoolExecutor(max_workers=len(chunks)) as executor:
-            futures = [executor.submit(worker_scan_chunk, ch, visible) for ch in chunks]
+            futures = [executor.submit(worker_scan_chunk, ch, visible, run_id) for ch in chunks]
             for fut in as_completed(futures):
                 try:
                     fut.result()
@@ -362,6 +366,7 @@ def run_parallel_price_watcher(
                 print(f"\n[{datetime.now().strftime('%H:%M:%S')}] [Watcher] Δεν βρέθηκαν games ή καταστήματα για έλεγχο.")
                 if update_global_ts:
                     db.set_meta_ts("last_prices_run", time.time())
+                    db.set_meta_ts("last_prices_run_id", int(time.time()))
                 return
 
             tasks = [(g, st) for g in target_games for st in stores]

@@ -8,6 +8,7 @@ from switch_cart_hunter.config import GROQ_MODEL, os
 from switch_cart_hunter.ai import models as models_mod
 from switch_cart_hunter.ai import retrieval
 from switch_cart_hunter import db
+from switch_cart_hunter.ai import usage
 from switch_cart_hunter import state
 
 _AI_PROVIDER_KEYS = {
@@ -62,9 +63,26 @@ def ai_is_available() -> bool:
     return models_mod.Agent is not None and models_mod.ListingAIResult is not None
 
 
+_NO_KEY_LOGGED = False
+
+
 def ai_is_enabled() -> bool:
+    global _NO_KEY_LOGGED
     with AI_CONFIG_LOCK:
-        return bool(AI_RUNTIME.get("enabled"))
+        if not AI_RUNTIME.get("enabled"):
+            return False
+    if any(_provider_configured(m) for m in ai_model_chain()):
+        return True
+    if not _NO_KEY_LOGGED:
+        _NO_KEY_LOGGED = True
+        print("[AI] Κανένα μοντέλο της SWITCH_AI_MODELS δεν έχει κλειδί· το AI είναι ανενεργό.")
+    return False
+
+
+def is_truncation(exc: BaseException) -> bool:
+    """Output hit the token cap: the model is healthy, so this must never cool it down."""
+    text = (type(exc).__name__ + str(exc)).lower()
+    return any(t in text for t in ("incompletetoolcall", "token limit", "max_tokens", "finish_reason='length'", 'finish_reason="length"'))
 
 
 def ai_model_chain() -> list[str]:
@@ -382,13 +400,15 @@ def _run_ai_agent_sync(agent, prompt: str):
         try:
             candidate_agent = agent if model == primary_model else _agent_for_model(kind, model)
             _wait_for_provider_slot(provider)
-            # Keep replies bounded, but allow the configured 900-token cap for structured output.
-            result = _run_async_sync(
+            # Keep replies bounded, but allow the configured token cap for structured output.
+            run = _run_async_sync(
                 candidate_agent.run(
                     prompt,
                     model_settings={"max_tokens": config.AI_MAX_OUTPUT_TOKENS},
                 )
-            ).output
+            )
+            usage.record(model, getattr(run, "usage", None))
+            result = run.output
             with _AI_PROVIDER_STATE_LOCK:
                 _AI_PROVIDER_HEALTH[provider] = {"status": "ready", "last_error": ""}
             if model != primary_model:
@@ -424,7 +444,9 @@ def _run_ai_agent_sync(agent, prompt: str):
                         wait_seconds = groups[0] * 3600 + groups[1] * 60 + groups[2]
                     break
             with _AI_PROVIDER_STATE_LOCK:
-                if provider == "freellmapi" and is_gateway_incompat:
+                if is_truncation(exc):
+                    health_status = "truncated"
+                elif provider == "freellmapi" and is_gateway_incompat:
                     wait_seconds = max(wait_seconds, 900)
                     _AI_PROVIDER_COOLDOWN[model] = time.time() + wait_seconds
                     health_status = "gateway_incompatible"
