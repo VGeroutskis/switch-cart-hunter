@@ -1,0 +1,5 @@
+pydantic-ai-slim[openai,google,groq,anthropic]==2.80.0
+pydantic-evals==2.80.0
+playwright==1.65.3
+beautifulsoup4==4.15.0
+logfire-api==6.2.0
