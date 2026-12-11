@@ -6,6 +6,7 @@ from switch_cart_hunter.config import DEFAULT_VISIBLE
 from switch_cart_hunter.ai import evals
 from switch_cart_hunter.ai import providers
 from switch_cart_hunter import db
+from switch_cart_hunter.runlock import RunBusy, app_is_running, run_lock
 from switch_cart_hunter import watcher
 from switch_cart_hunter.web import server
 
@@ -16,6 +17,7 @@ def main():
     parser.add_argument("--run-ai-evals", action="store_true", help="Εκτελεί το regression evaluation suite του AI και τερματίζει")
     parser.add_argument("--fb-login", action="store_true", help="Ανοίγει browser για χειροκίνητο login στο Facebook Marketplace")
     parser.add_argument("--profile-login", action="store_true", help="Ανοίγει browser με όλα τα καταστήματα για login / έλεγχο ασφαλείας από εσένα")
+    parser.add_argument("--daily", action="store_true", help="Εκτελεί μία φορά τον ημερήσιο έλεγχο (κατάλογος αν χρειάζεται, τιμές, ειδοποιήσεις) και τερματίζει")
     parser.add_argument("--visible", action="store_true", default=DEFAULT_VISIBLE, help="Ανοίγει τα παράθυρα του browser (όχι headless)")
     parser.add_argument("--check-game", help="Τίτλος παιχνιδιού για live έλεγχο της ροής (χωρίς εγγραφή στη βάση)")
     parser.add_argument("--check-store", help="Κατάστημα για --check-game")
@@ -40,17 +42,40 @@ def main():
         evals.run_ai_eval_suite()
         return
 
+    try:
+        run_action(args)
+    except RunBusy:
+        print("Τρέχει σάρωση, δοκίμασε σε λίγο", file=sys.stderr)
+        sys.exit(1)
+    except Exception as exc:
+        if args.daily:
+            print(f"Ο ημερήσιος έλεγχος απέτυχε: {type(exc).__name__}: {exc}", file=sys.stderr)
+            sys.exit(1)
+        raise
+
+
+def run_action(args):
     if args.fb_login or args.profile_login:
+        if app_is_running(config.PORT):
+            print("Η εφαρμογή τρέχει (π.χ. στο Docker). Σταμάτησέ την πρώτα: `docker compose stop`, και ξανατρέξε το login", file=sys.stderr)
+            sys.exit(1)
         urls = ["https://www.facebook.com/marketplace"] if args.fb_login else [url for _, _, url in db.INITIAL_STORES]
-        watcher.profile_login_flow(urls)
+        with run_lock(wait_seconds=0):
+            watcher.profile_login_flow(urls)
+        return
+
+    if args.daily:
+        watcher.run_daily()
         return
 
     if args.only_catalog:
-        watcher.run_catalog_scrape(visible=args.visible)
+        with run_lock(wait_seconds=0):
+            watcher.run_catalog_scrape(visible=args.visible)
         return
 
     if args.only_prices:
-        watcher.run_parallel_price_watcher(visible=args.visible)
+        with run_lock(wait_seconds=0):
+            watcher.run_parallel_price_watcher(visible=args.visible)
         return
 
     server.run_ui_server(visible=args.visible)

@@ -5,6 +5,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+from typing import Callable
 
 from switch_cart_hunter import config
 from switch_cart_hunter.config import BASE_URL, CATALOG_PAGE_TIMEOUT_MS, DEFAULT_VISIBLE, USER_AGENT, VIEWPORT_HEIGHT, VIEWPORT_WIDTH
@@ -14,6 +15,7 @@ from switch_cart_hunter.ai import retrieval
 from switch_cart_hunter import catalog
 from switch_cart_hunter import db
 from switch_cart_hunter import state
+from switch_cart_hunter.runlock import run_lock
 from switch_cart_hunter.stores import search
 from switch_cart_hunter import text
 
@@ -501,3 +503,23 @@ def profile_login_flow(urls: list[str]):
         input("\n>>> Σε κάθε καρτέλα κάνε login ή πέρασε τον έλεγχο που σου ζητά, και πάτα ENTER εδώ όταν τελειώσεις... ")
         context.close()
     print("Τα cookies αποθηκεύτηκαν στο profile.")
+
+
+def run_watchlist_check(force_refresh: bool) -> None:
+    """Price check of the wanted games ("⚡ Έλεγχος τώρα"). Raises RunBusy if another run holds the lock."""
+    with run_lock(wait_seconds=0):
+        run_parallel_price_watcher(scope="wanted", force_refresh=force_refresh)
+
+
+def run_daily(notify: Callable[[], int] | None = None) -> None:
+    """Catalog (if stale) -> wanted prices -> notify, under the run lock (waits up to 2h for a running scan)."""
+    with run_lock(wait_seconds=7200):
+        try:
+            if time.time() - db.get_meta_ts("last_catalog_run") > config.CATALOG_EVERY_DAYS * 86400:
+                run_catalog_scrape()
+            run_parallel_price_watcher(scope="wanted", force_refresh=True)
+            if notify:
+                notify()
+        except Exception as exc:
+            print(f"[Daily] Απέτυχε: {type(exc).__name__}: {exc}")
+            raise
