@@ -8,6 +8,7 @@ from switch_cart_hunter.config import GROQ_MODEL, os
 from switch_cart_hunter.ai import models as models_mod
 from switch_cart_hunter.ai import retrieval
 from switch_cart_hunter import db
+from switch_cart_hunter.ai import usage
 from switch_cart_hunter import state
 
 _AI_PROVIDER_KEYS = {
@@ -400,12 +401,14 @@ def _run_ai_agent_sync(agent, prompt: str):
             candidate_agent = agent if model == primary_model else _agent_for_model(kind, model)
             _wait_for_provider_slot(provider)
             # Keep replies bounded, but allow the configured token cap for structured output.
-            result = _run_async_sync(
+            run = _run_async_sync(
                 candidate_agent.run(
                     prompt,
                     model_settings={"max_tokens": config.AI_MAX_OUTPUT_TOKENS},
                 )
-            ).output
+            )
+            usage.record(model, run.usage)
+            result = run.output
             with _AI_PROVIDER_STATE_LOCK:
                 _AI_PROVIDER_HEALTH[provider] = {"status": "ready", "last_error": ""}
             if model != primary_model:
