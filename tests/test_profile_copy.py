@@ -1,8 +1,8 @@
 import os
 import time
 
-from switch_watch import watcher
-from switch_watch.ai import models
+from switch_cart_hunter import watcher
+from switch_cart_hunter.ai import models
 
 
 def _files(root):

@@ -1,0 +1,15 @@
+services:
+  app:
+    # Pulls the published image; if that fails (not published, private, offline) Compose builds locally.
+    image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    init: true  # PID 1 handles SIGTERM and reaps Chromium children
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reach a FreeLLMAPI gateway on the host (it must listen on 0.0.0.0)
+    shm_size: 1gb
+    # user: "1000:1000"  # set to your host uid:gid if different, so ./data files are yours

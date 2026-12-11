@@ -1,0 +1,11 @@
+data/
+.env
+*.db*
+.git
+.superpowers
+tests/fixtures/raw
+**/__pycache__
+images/
+.pytest_cache
+.playwright_profile
+docs

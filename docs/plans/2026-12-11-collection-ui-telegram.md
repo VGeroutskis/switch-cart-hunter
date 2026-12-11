@@ -79,7 +79,7 @@
 - Produces:
   - `runlock.RunBusy(Exception)`, `runlock.run_lock(path=None, wait_seconds: float = 0)`: context manager με `fcntl.flock(LOCK_EX|LOCK_NB)` και retry κάθε 5 δευτ. μέχρι το όριο.
   - `schedule.next_run(now: datetime, daily_at: str) -> datetime`, `schedule.last_scheduled(now, daily_at) -> datetime`, `schedule.should_catch_up(last_run_ts: float | None, now, daily_at) -> bool`, `schedule.start_scheduler(run: Callable[[], None], stop: threading.Event) -> threading.Thread` (έλεγχος κάθε 30 δευτ. Τρέχει το `run` όταν περάσει το `next_run`, και μία φορά στην εκκίνηση αν `should_catch_up`).
-  - `watcher.run_daily(notify: Callable[[], int] | None = None) -> None` (design §4, μέσα σε `run_lock(wait_seconds=7200)`), `watcher.run_watchlist_check(force_refresh: bool) -> None` (μέσα σε `run_lock(wait_seconds=0)`). Τα `run_catalog_scrape` και `run_parallel_price_watcher` τρέχουν μέσα σε lock όταν καλούνται από το CLI.
+  - `watcher.run_daily(notify: Callable[[], int] | None = None) -> None` (design §4, μέσα σε `run_lock(wait_seconds=7200)`), ~~`watcher.run_watchlist_check`~~ (αφαιρέθηκε στο Task 4· ο έλεγχος της watchlist ξεκινά από το `POST /api/check` με `run_lock(wait_seconds=0)`). Τα `run_catalog_scrape` και `run_parallel_price_watcher` τρέχουν μέσα σε lock όταν καλούνται από το CLI.
   - CLI `--daily` → `run_daily`, exit 1 σε `RunBusy` ή εξαίρεση. Το `--profile-login` καλεί πρώτα `app_is_running(port: int) -> bool` (HTTP GET `http://127.0.0.1:<port>/`, timeout 2 δευτ., `True` σε οποιαδήποτε HTTP απάντηση). Αν τρέχει, τυπώνει το μήνυμα του design §4 και τερματίζει με exit 1. Μετά παίρνει `run_lock(wait_seconds=0)`, και σε `RunBusy` τυπώνει «Τρέχει σάρωση, δοκίμασε σε λίγο» με exit 1.
   - Test `test_profile_login_refuses_when_app_running`: ένας `ThreadingHTTPServer` σε port 0 → `app_is_running(port) is True`, και το `main()` με `--profile-login` και `SWITCH_PORT=<port>` κάνει exit 1 χωρίς να ανοίξει browser (monkeypatch στο `watcher.profile_login_flow` που αποτυγχάνει αν κληθεί). Χωρίς server → `app_is_running` επιστρέφει `False`.
 
@@ -195,7 +195,7 @@
 - Produces: image που τρέχει τον UI server ως non-root `app` (UID 1000), `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`, `HEALTHCHECK` (curl ή python στο `/`). Το entrypoint περνά τα ορίσματα στο CLI. Compose όπως στο design §7.
 
 - [ ] **Step 1: Test (`tests/test_docker_files.py`)**:
-  - το compose δημοσιεύει **μόνο** `127.0.0.1:8080:8080` και έχει `image: ${SWITCH_IMAGE:-ghcr.io/…/switch-cart-hunter:latest}`, `build: .`, `./data:/data`, `TZ`, `restart: unless-stopped` και `shm_size`,
+  - το compose δημοσιεύει **μόνο** `127.0.0.1:8080:8080` και έχει `image: ${SWITCH_IMAGE:-ghcr.io/…/switch-cart-hunter:latest}`, `build: .`, `./data:/data`, **χωρίς** `TZ` στο `environment` (έρχεται από το `.env`), `restart: unless-stopped` και `shm_size`,
   - το `.dockerignore` περιέχει `data/`, `.env`, `*.db*`, `.git`,
   - οι εκδόσεις στο `requirements.txt` ταιριάζουν με το `Pipfile`,
   - το workflow έχει jobs `test` και `image` με `needs: test`, `platforms: linux/amd64,linux/arm64`, `permissions` με `packages: write`, και trigger σε `push` στο `main` και σε tags `v*`.

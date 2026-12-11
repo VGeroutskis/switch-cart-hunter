@@ -6,8 +6,8 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from switch_watch import db
-from switch_watch.web.server import CollectionHandler
+from switch_cart_hunter import db
+from switch_cart_hunter.web.server import CollectionHandler
 
 DATA = bytes(range(256)) * 8  # 2048 bytes
 
@@ -17,7 +17,7 @@ def old_db(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "images").mkdir()
     (tmp_path / "images" / "a.jpg").write_bytes(DATA)
-    conn = db.get_db_connection("nswitchex_normalized.db")
+    conn = db.get_db_connection()
     conn.executescript(db.SCHEMA_SQL)
     conn.execute("ALTER TABLE games ADD COLUMN image_local_path TEXT")
     for i, path in ((1, "images/a.jpg"), (2, None)):
@@ -64,7 +64,7 @@ def test_migration_rollback_keeps_column(old_db, monkeypatch):
     assert not old_db.in_transaction
 
 
-def test_img_route(old_db):
+def test_img_route(old_db, env_file):
     db.migrate_images_to_db(old_db)
     db.save_game_image(old_db, 1, DATA, "image/jpeg", None)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), CollectionHandler)

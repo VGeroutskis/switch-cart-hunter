@@ -83,7 +83,7 @@
 | `SWITCH_DAILY_AT` | `09:00` | ώρα ημερήσιου ελέγχου (τοπική ώρα, `TZ`) |
 | `SWITCH_CATALOG_EVERY_DAYS` | `7` | ανανέωση καταλόγου μέσα στον ημερήσιο έλεγχο |
 | `SWITCH_ALLOWED_HOSTS` | κενό | επιπλέον hostnames για το Host allowlist (§3), μόνο αν ανοίξεις την εφαρμογή στο δίκτυο |
-| `TZ` | `Europe/Athens` στο compose | ζώνη ώρας για το `SWITCH_DAILY_AT` |
+| `TZ` | `Europe/Athens` (γράφεται από τον wizard στο `.env`· το compose **δεν** ορίζει `TZ`, αλλιώς η μεταβλητή του OS υπερισχύει) | ζώνη ώρας για το `SWITCH_DAILY_AT` |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | — | ειδοποιήσεις. Αν λείπουν, μία προειδοποίηση στο log και καμία αποστολή. |
 | `SWITCH_AI_MODELS`, `SWITCH_AI_ENABLED`, `SWITCH_AI_*_RPM`, κλειδιά providers | όπως σήμερα | AI |
 
@@ -122,7 +122,7 @@
   4. **Πρόγραμμα:** ώρα ημερήσιου ελέγχου (default 09:00), ζώνη ώρας (προσυμπληρωμένη), κάθε πόσες μέρες ανανεώνεται ο κατάλογος (default 7).
   5. **Καταστήματα και login:** τι κάνει το browser profile, ποια σάιτ θέλουν login ή «πέρασμα ελέγχου» (Skroutz, BestPrice, Insomnia, Facebook Marketplace) και ποια δεν δουλεύουν (eBay.de μπλοκάρει αυτοματοποιημένη αναζήτηση, Car.gr μπλοκάρει κάποια IP). Δίνει ακριβείς εντολές για το `--profile-login`, με και χωρίς Docker (§7). Το βήμα είναι προαιρετικό και μπορεί να γίνει αργότερα.
   6. **Σύνοψη:** τι θα γραφτεί (τα κλειδιά κρυμμένα ως `••••abcd`) και κουμπί **Αποθήκευση και έναρξη**. Γράφει το `.env` (0600) και ξαναφορτώνει τις ρυθμίσεις στο ίδιο process (`config.reload()` + `providers.load_ai_runtime_settings()`). Μετά ξεκινά τον κατάλογο (§2) και η σελίδα περνά στην οθόνη προόδου.
-- **API:** `GET /api/setup/state` → `{needed: bool, defaults:{…}}`, `POST /api/setup/telegram/chat-id` `{token}` → `{chat_id|null, message}`, `POST /api/setup/telegram/test` `{token, chat_id}` → `{ok, message}`, `POST /api/setup/ai/test` `{provider, key, base_url?}` → `{ok, message}`, `POST /api/setup/save` `{…όλα}` → `{ok}`. Έλεγχος εισόδου: γνωστά κλειδιά μόνο, χωρίς newline ή `=` σε τιμές, ώρα `HH:MM`, αριθμοί σε όρια. Λάθος → 400 με μήνυμα στα ελληνικά.
+- **API:** `GET /api/setup/state` → `{needed: bool, defaults:{…}}`, `POST /api/setup/telegram/chat-id` `{token}` → `{chat_id|null, message}`, `POST /api/setup/telegram/test` `{token, chat_id}` → `{ok, message}`, `POST /api/setup/ai/test` `{provider, key, base_url?}` → `{ok, message}`, `POST /api/setup/save` `{…όλα}` → `{ok}`. Έλεγχος εισόδου: γνωστά κλειδιά μόνο, τα ονόματα έρχονται μόνο από τη λίστα (χωρίς `=`), οι τιμές χωρίς newline, CR ή NUL και με έλεγχο μορφής ανά είδος (το `=` επιτρέπεται, π.χ. query string σε URL ή padding base64), ώρα `HH:MM`, αριθμοί σε όρια. Λάθος → 400 με μήνυμα στα ελληνικά.
 - Το `.env` γράφεται με σχόλια ανά ενότητα, ίδια μορφή με το `.env.example`.
 
 ### 4. Ημερήσιος έλεγχος (scheduler μέσα στην εφαρμογή)
@@ -199,12 +199,12 @@ Module `switch_cart_hunter/telegram.py`:
 ### 7. Docker
 
 - **`Dockerfile`:**
-  - Playwright Python image και `pip install` από `requirements.txt`. Το `requirements.txt` παράγεται από το `Pipfile` με τις ίδιες ακριβείς εκδόσεις.
-  - `playwright install chromium`.
-  - Non-root χρήστης `app`, `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`.
+  - Βάση `python:3.12-slim` και `pip install` από `requirements.txt`. Το `requirements.txt` παράγεται από το `Pipfile` με τις ίδιες ακριβείς εκδόσεις.
+  - `playwright install --with-deps --no-shell chromium` (μόνο το πλήρες Chromium), μαζί με `tzdata` (να λύνεται το `TZ` του `.env`) και `libatomic1` (για να ξεκινά ο driver του Playwright). Μέγεθος image περίπου 1,8 GB.
+  - Non-root χρήστης `app` (UID 1000), `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`.
   - `HEALTHCHECK` στο `GET /api/summary` (ή `/` στο setup).
   - Το entrypoint είναι ο UI server. Τα CLI commands περνούν ως όρισμα, π.χ. `docker compose run --rm app --check-game …`.
-- **`docker-compose.yml`:** service `app` με **και** `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}` **και** `build: .`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `environment: TZ=Europe/Athens`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
+- **`docker-compose.yml`:** service `app` με **και** `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}` **και** `build: .`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
   - **Pull αλλιώς build.** Με την default πολιτική του Compose (`pull_policy: missing`) το `docker compose up` κατεβάζει το image από το registry αν δεν υπάρχει τοπικά. Αν το pull αποτύχει (δεν έχει δημοσιευτεί, είναι private, δεν υπάρχει δίκτυο), το Compose αγνοεί την αποτυχία επειδή η υπηρεσία έχει `build`, και το χτίζει τοπικά. Αυτό επιβεβαιώθηκε στον κώδικα του Compose (`pkg/compose/pull.go`) και θα επιβεβαιωθεί πρακτικά στο Task 7. Το `docker compose up --build` χτίζει πάντα τοπικά, και το `docker compose pull` φέρνει τη νέα έκδοση.
 - **GitHub Container Registry (`ghcr.io`).** Υπάρχει, και είναι δωρεάν για δημόσια packages. Το `.github/workflows/docker.yml` έχει δύο jobs:
   - `test`: `pip install -r requirements.txt pytest`, `playwright install --with-deps chromium`, `pytest -q`.
@@ -213,7 +213,7 @@ Module `switch_cart_hunter/telegram.py`:
   - Το πρώτο package στο GitHub είναι private από προεπιλογή. Το README λέει στον κάτοχο του repo να το κάνει **public** μία φορά (Package settings → Change visibility), αλλιώς οι άλλοι δεν μπορούν να κάνουν pull και το compose πέφτει στο build.
   - **Το placeholder πρέπει να είναι έγκυρο όνομα image**, γιατί αλλιώς το Compose αποτυγχάνει στο parse πριν φτάσει στο build: όχι `<…>`, όχι κεφαλαία. Ο χρήστης είναι `VGeroutskis` (από `gh api user`), οπότε το compose γράφει `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}`. Το προτεινόμενο repo είναι `github.com/VGeroutskis/switch-cart-hunter` (δεν υπάρχει ακόμα). Αν όποιος κάνει fork θέλει δικό του image, ορίζει `SWITCH_IMAGE`.
 - **`.dockerignore`:** `data/`, `.env`, `*.db*`, `.git`, `.superpowers`, `tests/fixtures/raw`, `__pycache__`, `images/`.
-- **Login στα σάιτ με Docker:** `docker compose stop`, μετά στο host `pipenv install` και `SWITCH_DATA_DIR=./data pipenv run python -m switch_cart_hunter --profile-login`, μετά `docker compose start`. Χρησιμοποιεί τον **ίδιο** φάκελο `./data/profile` που βλέπει το container, και δοκιμάστηκε ότι τα cookies διαβάζονται μέσα στο container. Το login αρνείται να ξεκινήσει όσο η εφαρμογή απαντά στο port της (§4), γιατί το flock δεν συντονίζει host και container. Ο wizard (βήμα 5) και το README δίνουν αυτές τις τρεις εντολές με τη σειρά.
+- **Login στα σάιτ με Docker:** `docker compose stop`, μετά στο host `pipenv install`, `pipenv run playwright install chromium` και `SWITCH_DATA_DIR=./data pipenv run python -m switch_cart_hunter --profile-login`, μετά `docker compose start`. Χρησιμοποιεί τον **ίδιο** φάκελο `./data/profile` που βλέπει το container, και δοκιμάστηκε ότι τα cookies διαβάζονται μέσα στο container. Το login αρνείται να ξεκινήσει όσο η εφαρμογή απαντά στο port της (§4), γιατί το flock δεν συντονίζει host και container. Ο wizard (βήμα 5) και το README δίνουν αυτές τις εντολές με τη σειρά.
 - **Εκκίνηση:** πάντα `python -m switch_cart_hunter [ορίσματα]` (πακέτο `switch_cart_hunter`). Στο Dockerfile: `ENTRYPOINT ["python", "-m", "switch_cart_hunter"]`.
 - **UID:** το container τρέχει με UID 1000 από προεπιλογή, ρυθμιζόμενο με `user:` στο compose, ώστε τα αρχεία στο `./data` να ανήκουν στον χρήστη του host.
 

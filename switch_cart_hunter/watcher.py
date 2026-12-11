@@ -1,0 +1,452 @@
+import os
+import shutil
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
+from typing import Callable
+
+from switch_cart_hunter import config
+from switch_cart_hunter.config import BASE_URL, CATALOG_PAGE_TIMEOUT_MS, DEFAULT_VISIBLE, USER_AGENT, VIEWPORT_HEIGHT, VIEWPORT_WIDTH
+from switch_cart_hunter.ai import models
+from switch_cart_hunter.ai import providers
+from switch_cart_hunter.ai import retrieval
+from switch_cart_hunter import catalog
+from switch_cart_hunter import db
+from switch_cart_hunter import state
+from switch_cart_hunter import telegram
+from switch_cart_hunter.runlock import run_lock
+from switch_cart_hunter.stores import search
+from switch_cart_hunter import text
+
+# Display-currency preference (not a bypass): keeps Amazon.de prices in EUR.
+AMAZON_EUR_COOKIE = [{"name": "i18n-prefs", "value": "EUR", "domain": ".amazon.de", "path": "/"}]
+
+def save_store_result(game: dict, store: dict, best: dict | None, status_code: str = "not_found"):
+    store_id = store["id"]
+    store_name = store["name"]
+    cond = store["condition_type"]
+    now_utc = state.utc_now_str()
+
+    with state.DB_LOCK:
+        conn = db.get_db_connection()
+        cursor = conn.cursor()
+        if best and best["price"] > 0:
+            clean_t = text.clean_listing_title(best["title"])
+            cursor.execute(
+                """
+                INSERT INTO store_listings (game_id, store_id, condition_type, listing_title, price_eur, listing_url, last_status, checked_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'found', ?)
+                ON CONFLICT(game_id, store_id, condition_type) DO UPDATE SET
+                    listing_title = excluded.listing_title,
+                    price_eur = excluded.price_eur,
+                    listing_url = excluded.listing_url,
+                    last_status = 'found',
+                    checked_at = excluded.checked_at
+                """,
+                (game["id"], store_id, cond, clean_t, best["price"], best["url"], now_utc),
+            )
+            cursor.execute(
+                """
+                INSERT INTO price_history (game_id, store_id, condition_type, price_eur, listing_url, recorded_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (game["id"], store_id, cond, best["price"], best["url"], now_utc),
+            )
+            is_deal = game.get("target_price") is not None and best["price"] <= game["target_price"]
+            flag = " [DEAL <= TARGET!]" if is_deal else ""
+            print(
+                f"  [{store_name}] {game['title']} -> {best['price']:.2f}€ "
+                f"({clean_t[:50]}){flag} | URL={best['url']}"
+            )
+        else:
+            st_val = "error" if status_code == "error" else "not_found"
+            if st_val == "error":
+                # A challenge, timeout or network failure is not proof that
+                # an offer disappeared. Preserve the last known good price.
+                cursor.execute(
+                    """
+                    INSERT INTO store_listings (game_id, store_id, condition_type, listing_title, price_eur, listing_url, last_status, checked_at)
+                    VALUES (?, ?, ?, '', 0.0, '', 'error', ?)
+                    ON CONFLICT(game_id, store_id, condition_type) DO UPDATE SET
+                        last_status = 'error',
+                        checked_at = excluded.checked_at
+                    """,
+                    (game["id"], store_id, cond, now_utc),
+                )
+                msg = "Σφάλμα / Timeout — διατηρήθηκε η τελευταία γνωστή τιμή."
+            else:
+                cursor.execute(
+                    """
+                    INSERT INTO store_listings (game_id, store_id, condition_type, listing_title, price_eur, listing_url, last_status, checked_at)
+                    VALUES (?, ?, ?, '', 0.0, '', 'not_found', ?)
+                    ON CONFLICT(game_id, store_id, condition_type) DO UPDATE SET
+                        listing_title = '',
+                        price_eur = 0.0,
+                        listing_url = '',
+                        last_status = 'not_found',
+                        checked_at = excluded.checked_at
+                    """,
+                    (game["id"], store_id, cond, now_utc),
+                )
+                msg = "Δεν βρέθηκε αγγελία."
+            print(f"  [{store_name}] {game['title']} -> {msg}")
+        conn.commit()
+        conn.close()
+
+
+# Browser caches (~837 MB) and Chrome's lock files are not needed; everything else is copied,
+# including "Local State" (cookie encryption key) and the cookie DB, wherever Chromium keeps it.
+_PROFILE_SKIP = shutil.ignore_patterns(
+    "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "DawnWebGPUCache",
+    "Singleton*", "BrowserMetrics*", "*.pma",
+)
+
+
+def copy_profile(src: str, dst: str) -> None:
+    if os.path.isdir(src):
+        shutil.copytree(src, dst, ignore=_PROFILE_SKIP, symlinks=True)
+    else:
+        os.makedirs(dst)
+
+
+def _open_profile(p, visible: bool, user_data_dir: str | None = None):
+    """A persistent browser profile (cookies, consent, cleared checks). The real one needs PROFILE_LOCK."""
+    context = p.chromium.launch_persistent_context(
+        user_data_dir=str(user_data_dir or config.PROFILE_DIR),
+        # Full Chromium (Playwright "new headless"), the same browser that --profile-login shows: the clearance
+        # cookies you earn there stay valid. The default headless shell gets re-challenged by Skroutz/BestPrice.
+        channel="chromium",
+        headless=not visible,
+        viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
+        user_agent=USER_AGENT,
+    )
+    context.add_cookies(AMAZON_EUR_COOKIE)
+    return context, (context.pages[0] if context.pages else context.new_page())
+
+
+def _scan_tasks(p, user_data_dir: str, tasks: list[tuple[dict, dict]], visible: bool):
+    context, page = _open_profile(p, visible, user_data_dir)
+    try:
+        for game, store in tasks:
+            task_started = time.monotonic()
+            try:
+                best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"])
+                save_store_result(game, store, best, st_code)
+            except Exception as e:
+                print(f"  [!] Σφάλμα στο {game['title']} ({store['name']}): {e}")
+                save_store_result(game, store, None, "error")
+            finally:
+                print(f"  [Timing] {store['name']} | {game['title'][:55]} | {time.monotonic() - task_started:.1f}s")
+                state.step_progress()
+    finally:
+        context.close()
+
+
+def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
+    # Each worker scans from its own throwaway copy of the profile, so workers run in parallel.
+    # Facebook stays on the real profile, one at a time: a logged-in session should not run 10x at once,
+    # and the cookies it refreshes must be kept.
+    fb_tasks = [(g, st) for g, st in chunk if st["name"] == "Facebook Marketplace"]
+    tasks = [(g, st) for g, st in chunk if st["name"] != "Facebook Marketplace"]
+    if tasks:
+        with tempfile.TemporaryDirectory(prefix="switch-profile-") as tmp:
+            profile_copy = os.path.join(tmp, "profile")
+            with state.PROFILE_LOCK:  # nobody in this process has the real profile open while it is copied
+                copy_profile(config.PROFILE_DIR, profile_copy)
+            with models.sync_playwright() as p:
+                _scan_tasks(p, profile_copy, tasks, visible)
+    if fb_tasks:
+        with state.PROFILE_LOCK, models.sync_playwright() as p:
+            _scan_tasks(p, config.PROFILE_DIR, fb_tasks, visible)
+
+
+def check_pair(game_title: str, store_name: str, visible: bool) -> int:
+    """Run the pipeline for one pair with the same browser setup as the scheduler; never writes to the DB. Returns exit code."""
+    conn = db.get_db_connection()
+    game = conn.execute("SELECT id, title FROM games WHERE title = ? COLLATE NOCASE", (game_title,)).fetchone()
+    store = conn.execute("SELECT id, name, condition_type FROM stores WHERE name = ? COLLATE NOCASE", (store_name,)).fetchone()
+    conn.close()
+    if not game or not store:
+        print(f"Δεν βρέθηκε {'παιχνίδι' if not game else 'κατάστημα'}: {game_title if not game else store_name}", file=sys.stderr)
+        return 2
+
+    try:
+        with state.PROFILE_LOCK, models.sync_playwright() as p:  # same setup as worker_scan_chunk
+            context, page = _open_profile(p, visible)
+            try:
+                best, st_code = search.search_store(page, store["name"], store["condition_type"], game["title"], persist=False)
+            finally:
+                context.close()
+    except Exception as exc:
+        print(f"Live check failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+
+    price = f"{best['price']:.2f}" if best else "-"
+    url = best["url"] if best else "-"
+    print(f"RESULT status={st_code} price={price} url={url}")
+    return 0
+
+
+
+def split_into_chunks(items: list, num_chunks: int) -> list[list]:
+    if not items:
+        return []
+    k = max(1, min(num_chunks, len(items)))
+    q, r = divmod(len(items), k)
+    chunks = []
+    idx = 0
+    for i in range(k):
+        size = q + (1 if i < r else 0)
+        chunks.append(items[idx:idx + size])
+        idx += size
+    return [c for c in chunks if c]
+
+
+def execute_pair_tasks(
+    tasks: list[tuple[dict, dict]],
+    workers: int | None = None,
+    visible: bool = DEFAULT_VISIBLE,
+    update_global_ts: bool = False,
+    force_refresh: bool = False,
+):
+    workers = workers or config.WORKERS
+    if not tasks:
+        return
+
+    ttl_sec = 0 if force_refresh else config.CACHE_TTL_SECONDS
+
+    pair_keys = [(int(g["id"]), int(st["id"]), str(st["condition_type"])) for g, st in tasks]
+    cached_keys = db.get_cached_pairs(pair_keys, ttl_sec)
+
+    pending_tasks = []
+    cached_count = 0
+    for g, st in tasks:
+        key = (int(g["id"]), int(st["id"]), str(st["condition_type"]))
+        if key in cached_keys:
+            cached_count += 1
+        else:
+            pending_tasks.append((g, st))
+
+    started_at = time.time()
+    with providers._AI_RUN_DECISIONS_LOCK:
+        providers._AI_RUN_DECISIONS.clear()
+    with state._RUN_BLOCKED_STORES_LOCK:
+        state._RUN_BLOCKED_STORES.clear()
+    mode_tag = " [FORCE]" if force_refresh else ""
+    print(
+        f"\n[{datetime.now().strftime('%H:%M:%S')}] [Watcher{mode_tag}] Σύνολο {len(tasks)} tasks | "
+        f"Από cache: {cached_count} | Προς έλεγχο: {len(pending_tasks)}"
+    )
+
+    if not pending_tasks:
+        elapsed = time.time() - started_at
+        print(
+            f"[{datetime.now().strftime('%H:%M:%S')}] [Watcher] Όλα εξυπηρετήθηκαν από τη βάση σε {state.format_duration(elapsed)}."
+        )
+        if update_global_ts:
+            now_ts = time.time()
+            db.set_meta_ts("last_prices_run", now_ts)
+            with state.STATE_LOCK:
+                state.RUNTIME_STATE["last_prices_run"] = now_ts
+        return
+
+    max_w = max(1, min(12, workers, len(pending_tasks)))
+    # Keep both games for the same marketplace on one worker. This reuses its
+    # browser context and lets the run-level access-wall circuit breaker skip
+    # the second game immediately if the host has blocked the session/IP.
+    store_groups = {}
+    for task in pending_tasks:
+        store_id = int(task[1]["id"])
+        store_groups.setdefault(store_id, []).append(task)
+    chunks = [[] for _ in range(max_w)]
+    for group in sorted(store_groups.values(), key=len, reverse=True):
+        target_chunk = min(range(max_w), key=lambda idx: len(chunks[idx]))
+        chunks[target_chunk].extend(group)
+    chunks = [chunk for chunk in chunks if chunk]
+    state.begin_progress(f"Έλεγχος τιμών ({len(chunks)} παράλληλοι workers, ομαδοποίηση ανά marketplace)", len(pending_tasks))
+
+    try:
+        with ThreadPoolExecutor(max_workers=len(chunks)) as executor:
+            futures = [executor.submit(worker_scan_chunk, ch, visible) for ch in chunks]
+            for fut in as_completed(futures):
+                try:
+                    fut.result()
+                except Exception as e:
+                    print(f"[!] Worker error: {e}")
+
+        elapsed = time.time() - started_at
+        print(
+            f"[{datetime.now().strftime('%H:%M:%S')}] [Watcher] Ολοκληρώθηκαν {len(pending_tasks)} νέα checks "
+            f"(+{cached_count} cached) σε {state.format_duration(elapsed)}."
+        )
+
+        if update_global_ts:
+            now_ts = time.time()
+            db.set_meta_ts("last_prices_run", now_ts)
+            with state.STATE_LOCK:
+                state.RUNTIME_STATE["last_prices_run"] = now_ts
+    finally:
+        state.end_progress()
+
+
+def run_parallel_price_watcher(
+    workers: int | None = None,
+    visible: bool = DEFAULT_VISIBLE,
+    game_ids: list[int] | None = None,
+    store_ids: list[int] | None = None,
+    scope: str = "wanted",
+    update_global_ts: bool = True,
+    force_refresh: bool = False,
+):
+    workers = workers or config.WORKERS
+    with state.PRICES_LOCK:
+        with state.STATE_LOCK:
+            state.RUNTIME_STATE["prices_running"] = True
+        try:
+            with state.DB_LOCK:
+                conn = db.get_db_connection()
+                if game_ids:
+                    placeholders = ",".join("?" for _ in game_ids)
+                    target_games = [
+                        dict(r)
+                        for r in conn.execute(
+                            f"""
+                            SELECT g.id, g.title, uc.target_price
+                            FROM games g
+                            LEFT JOIN user_collection uc ON g.id = uc.game_id
+                            WHERE g.id IN ({placeholders})
+                            """,
+                            tuple(game_ids),
+                        ).fetchall()
+                    ]
+                elif scope == "all":
+                    target_games = [
+                        dict(r)
+                        for r in conn.execute("""
+                            SELECT g.id, g.title, uc.target_price
+                            FROM games g
+                            LEFT JOIN user_collection uc ON g.id = uc.game_id
+                            ORDER BY g.title ASC
+                        """).fetchall()
+                    ]
+                else:
+                    target_games = [
+                        dict(r)
+                        for r in conn.execute("""
+                            SELECT g.id, g.title, uc.target_price
+                            FROM games g
+                            JOIN user_collection uc ON g.id = uc.game_id
+                            WHERE uc.status = 'wanted'
+                        """).fetchall()
+                    ]
+
+                if store_ids:
+                    s_placeholders = ",".join("?" for _ in store_ids)
+                    stores = [
+                        dict(r)
+                        for r in conn.execute(
+                            f"SELECT id, name, condition_type FROM stores WHERE id IN ({s_placeholders}) ORDER BY id ASC",
+                            tuple(store_ids),
+                        ).fetchall()
+                    ]
+                else:
+                    stores = [
+                        dict(r)
+                        for r in conn.execute("SELECT id, name, condition_type FROM stores ORDER BY id ASC").fetchall()
+                    ]
+                conn.close()
+
+            if not target_games or not stores:
+                print(f"\n[{datetime.now().strftime('%H:%M:%S')}] [Watcher] Δεν βρέθηκαν games ή καταστήματα για έλεγχο.")
+                if update_global_ts:
+                    db.set_meta_ts("last_prices_run", time.time())
+                return
+
+            tasks = [(g, st) for g in target_games for st in stores]
+            execute_pair_tasks(
+                tasks,
+                workers=workers,
+                visible=visible,
+                update_global_ts=update_global_ts,
+                force_refresh=force_refresh,
+            )
+        finally:
+            with state.STATE_LOCK:
+                state.RUNTIME_STATE["prices_running"] = False
+
+
+def run_catalog_scrape(workers: int | None = None, visible: bool = DEFAULT_VISIBLE):
+    workers = workers or config.WORKERS
+    with state.CATALOG_LOCK:
+        with state.STATE_LOCK:
+            state.RUNTIME_STATE["catalog_running"] = True
+        try:
+            print(f"\n[{datetime.now().strftime('%H:%M:%S')}] [Catalog] Φόρτωση καταλόγου...")
+            state.begin_progress("Φόρτωση λίστας καταλόγου", 1)
+            with models.sync_playwright() as p:
+                browser = p.chromium.launch(headless=not visible)
+                page = browser.new_page()
+                page.goto(BASE_URL, wait_until="networkidle", timeout=CATALOG_PAGE_TIMEOUT_MS)
+                search.dismiss_cookies(page)
+                games_index = catalog.collect_game_links(page)
+                browser.close()
+
+            total_games = len(games_index)
+            chunks = split_into_chunks(games_index, workers)
+            print(f"[Catalog] Βρέθηκαν {total_games} παιχνίδια. Εκκίνηση scraping σε {len(chunks)} workers...")
+            state.begin_progress(f"Ενημέρωση καταλόγου ({len(chunks)} workers)", total_games)
+
+            with ThreadPoolExecutor(max_workers=max(1, len(chunks))) as executor:
+                futures = [executor.submit(catalog.worker_scrape_catalog_chunk, ch, visible) for ch in chunks]
+                for fut in as_completed(futures):
+                    try:
+                        fut.result()
+                    except Exception as e:
+                        print(f"[!] Catalog worker error: {e}")
+
+            try:
+                retrieval.rebuild_ai_indexes()
+            except Exception as exc:
+                print(f"[AI Index] Catalog reindex failed: {type(exc).__name__}: {exc}")
+            now_ts = time.time()
+            db.set_meta_ts("last_catalog_run", now_ts)
+            with state.STATE_LOCK:
+                state.RUNTIME_STATE["last_catalog_run"] = now_ts
+        finally:
+            state.end_progress()
+            with state.STATE_LOCK:
+                state.RUNTIME_STATE["catalog_running"] = False
+
+
+def profile_login_flow(urls: list[str]):
+    """Visible browser on the real profile, one tab per site: log in / pass checks yourself; cookies are saved on ENTER."""
+    print("Άνοιγμα browser με το profile σου...")
+    with models.sync_playwright() as p:
+        context, page = _open_profile(p, visible=True)  # same user agent as the scans: clearance cookies are tied to it
+        for i, url in enumerate(urls):
+            tab = page if i == 0 else context.new_page()
+            try:
+                tab.goto(url, wait_until="domcontentloaded", timeout=45000)
+            except Exception as exc:
+                print(f"  {url}: {type(exc).__name__}")
+        input("\n>>> Σε κάθε καρτέλα κάνε login ή πέρασε τον έλεγχο που σου ζητά, και πάτα ENTER εδώ όταν τελειώσεις... ")
+        context.close()
+    print("Τα cookies αποθηκεύτηκαν στο profile.")
+
+
+def run_daily(notify: Callable[[], int] | None = None) -> None:
+    """Catalog (if stale) -> wanted prices -> notify, under the run lock (waits up to 2h for a running scan)."""
+    try:
+        with run_lock(wait_seconds=7200):
+            if time.time() - db.get_meta_ts("last_catalog_run") > config.CATALOG_EVERY_DAYS * 86400:
+                run_catalog_scrape()
+            run_parallel_price_watcher(scope="wanted", force_refresh=True)
+            if notify:
+                notify()
+    except Exception as exc:
+        print(f"[Daily] Απέτυχε: {type(exc).__name__}: {exc}")
+        if telegram.is_configured():  # type name only: the message text could carry a URL with the token
+            telegram.send_message(f"ο ημερήσιος έλεγχος απέτυχε: {type(exc).__name__}")
+        raise
