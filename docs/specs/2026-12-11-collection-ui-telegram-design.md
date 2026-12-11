@@ -133,7 +133,9 @@
 
   Σε εξαίρεση γράφει στο log και, αν το Telegram είναι ρυθμισμένο, στέλνει «ο ημερήσιος έλεγχος απέτυχε: <τύπος σφάλματος>».
 - Το CLI `--daily` τρέχει το ίδιο μία φορά, για όποιον το θέλει από cron.
-- **Κλείδωμα:** `fcntl.flock` στο `LOCK_PATH` για κατάλογο, έλεγχο τιμών, `--daily`, `POST /api/check` και `--profile-login`, ώστε να μην τρέχουν δύο ταυτόχρονα, ούτε από διαφορετικά processes (π.χ. container και host). Ο scheduler και το `--daily` περιμένουν έως 2 ώρες. Το `POST /api/check` δίνει 409. Το `--profile-login` τερματίζει με μήνυμα αν τρέχει σάρωση.
+- **Κλείδωμα:** `fcntl.flock` στο `LOCK_PATH` για κατάλογο, έλεγχο τιμών, `--daily` και `POST /api/check`. Ο scheduler και το `--daily` περιμένουν έως 2 ώρες, το `POST /api/check` δίνει 409.
+  - **Δοκιμάστηκε (11/12, Docker Desktop):** το flock δουλεύει host↔host και container↔container (π.χ. ο server και ένα `docker compose run --rm app --daily`). **Δεν** δουλεύει host↔container σε bind mount. Γι' αυτό δεν είναι η μόνη προστασία για το login από τον host.
+  - **`--profile-login`:** πριν ανοίξει τον browser κάνει δύο ελέγχους. (1) Ελέγχει αν η εφαρμογή τρέχει: HTTP `GET http://127.0.0.1:<SWITCH_PORT>/` με timeout 2 δευτ. Αν πάρει οποιαδήποτε απάντηση, σταματά με «Η εφαρμογή τρέχει (π.χ. στο Docker). Σταμάτησέ την πρώτα: `docker compose stop`, και ξανατρέξε το login» και exit 1. (2) Παίρνει το `run_lock(wait_seconds=0)` για την περίπτωση native εφαρμογής στο ίδιο μηχάνημα. Ο έλεγχος δικτύου δουλεύει σε κάθε πλατφόρμα.
 
 ### 5. Telegram
 
@@ -202,7 +204,7 @@ Module `switch_watch/telegram.py`:
   - Το entrypoint είναι ο UI server. Τα CLI commands περνούν ως όρισμα, π.χ. `docker compose run --rm app --check-game …`.
 - **`docker-compose.yml`:** service `app`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `environment: TZ=Europe/Athens`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
 - **`.dockerignore`:** `data/`, `.env`, `*.db*`, `.git`, `.superpowers`, `tests/fixtures/raw`, `__pycache__`, `images/`.
-- **Login στα σάιτ με Docker:** στο host, `pipenv install` και `SWITCH_DATA_DIR=./data pipenv run python SwitchExclusiveGames_freellmapi.py --profile-login`. Χρησιμοποιεί τον **ίδιο** φάκελο `./data/profile` που βλέπει το container. Δοκιμάστηκε ότι τα cookies διαβάζονται μέσα στο container. Το lock (§4) αποτρέπει login την ώρα που το container σαρώνει.
+- **Login στα σάιτ με Docker:** `docker compose stop`, μετά στο host `pipenv install` και `SWITCH_DATA_DIR=./data pipenv run python SwitchExclusiveGames_freellmapi.py --profile-login`, μετά `docker compose start`. Χρησιμοποιεί τον **ίδιο** φάκελο `./data/profile` που βλέπει το container, και δοκιμάστηκε ότι τα cookies διαβάζονται μέσα στο container. Το login αρνείται να ξεκινήσει όσο η εφαρμογή απαντά στο port της (§4), γιατί το flock δεν συντονίζει host και container. Ο wizard (βήμα 5) και το README δίνουν αυτές τις τρεις εντολές με τη σειρά.
 - **UID:** το container τρέχει με UID 1000 από προεπιλογή, ρυθμιζόμενο με `user:` στο compose, ώστε τα αρχεία στο `./data` να ανήκουν στον χρήστη του host.
 
 ### 8. Open source
