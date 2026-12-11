@@ -219,6 +219,35 @@ Module `switch_watch/telegram.py`:
 ### 8. Open source
 
 - `LICENSE`: MIT, με όνομα κατόχου από το git config.
+- `CONTRIBUTING.md` (ελληνικά με αγγλική εισαγωγή):
+  - στήσιμο περιβάλλοντος (pipenv, `playwright install chromium`, Docker),
+  - ροή εργασίας: fork/branch, conventional commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`),
+  - κάθε αλλαγή συμπεριφοράς χρειάζεται test, και πριν από το PR περνούν `pytest -q`,
+  - καμία νέα εξάρτηση χωρίς issue/συζήτηση πρώτα,
+  - κανόνες κώδικα: οι ίδιοι με το `AGENTS.md`, χωρίς επανάληψη, με παραπομπή,
+  - πώς ανοίγεις issue και PR,
+  - προσθήκη νέου καταστήματος βήμα-βήμα: `StoreSpec`, fixture, tests.
+- `.github/pull_request_template.md`: checklist (tests, docs/README, `.env.example` αν άλλαξε ρύθμιση, κανένα μυστικό ή απόλυτη διαδρομή, screenshots για αλλαγές στο UI).
+- `.github/ISSUE_TEMPLATE/bug_report.md` και `feature_request.md`.
+- `SECURITY.md`: πώς αναφέρεις ευπάθεια ιδιωτικά (GitHub private vulnerability reporting) και τι είναι εντός πεδίου (wizard/`.env`, Host/CSRF, tokens).
+- `AGENTS.md`: κανόνες για coding agents, **η μόνη πηγή** για αυτούς. Το `CLAUDE.md` περιέχει μόνο `@AGENTS.md` (παραπομπή). Περιέχει:
+  - τι κάνει το project και χάρτη φακέλων/modules,
+  - εντολές: εγκατάσταση, εκτέλεση, tests, Docker,
+  - **αμετακίνητοι κανόνες:**
+    - το `.env` είναι η μόνη πηγή ρυθμίσεων· καμία ρύθμιση στο UI πέρα από τον wizard,
+    - UI και μηνύματα στα ελληνικά,
+    - κανένα token ή κλειδί σε log, απάντηση API, test ή commit,
+    - ποτέ κώδικας πάνω στο `data/` του χρήστη· tests μόνο με συνθετικές βάσεις σε `tmp_path`,
+    - καμία απόλυτη διαδρομή (`/home/…`, `/Users/…`, `C:\…`) σε αρχεία· σχετικές διαδρομές ή `config.DATA_DIR`,
+    - καμία παράκαμψη captcha, Cloudflare, login wall ή IP block,
+    - λάθος τιμή αποθηκευμένη ως `found` είναι χειρότερη από `not_found`: κάθε τιμή περνά από `detail_price` ή `verify_ai_price`,
+    - καμία νέα runtime εξάρτηση χωρίς ρητή έγκριση,
+    - Host allowlist και CSRF guard σε κάθε νέο route,
+    - τιμές ως `config.X` τη στιγμή της χρήσης (για το `reload()`),
+  - στυλ: μικρές αλλαγές, υπάρχοντα patterns, comments μόνο για το «γιατί», conventional commits, staging κατά path,
+  - **ορισμός του «τελείωσε»:** νέα/ενημερωμένα tests, `pytest -q` πράσινο, `tests/test_repo_hygiene.py` πράσινο, README και `.env.example` ενημερωμένα αν άλλαξε συμπεριφορά ή ρύθμιση, screenshot για αλλαγή στο UI,
+  - τι **δεν** κάνει ένας agent: push/force-push, αλλαγή άδειας, διαγραφή δεδομένων χρήστη, απενεργοποίηση tests.
+- **Απόλυτες διαδρομές:** καθαρίστηκαν και από το ιστορικό του git (11/12/2026, `git filter-repo --replace-text` στο `main`, force push στο private repo). Το `tests/test_repo_hygiene.py` το φυλάει από εδώ και πέρα.
 - `README.md` (ελληνικά, με σύντομη αγγλική περιγραφή στην αρχή), πλήρες:
   - τι κάνει, με screenshot,
   - απαιτήσεις,

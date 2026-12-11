@@ -215,10 +215,10 @@
 - [ ] **Step 3c: Multi-arch build:** `docker buildx build --platform linux/amd64,linux/arm64 .` (χωρίς push) ολοκληρώνεται. Αν δεν υπάρχει QEMU/buildx στο μηχάνημα, γράψε στο report ότι δεν έγινε και γιατί.
 - [ ] **Step 4: Commit** `feat: Docker image (GHCR with local-build fallback) and compose`
 
-### Task 8: Open source: README, LICENSE, `.env.example`, καθάρισμα
+### Task 8: Open source: README, LICENSE, CONTRIBUTING, AGENTS, `.env.example`, καθάρισμα
 
 **Files:**
-- Create: `LICENSE` (MIT, κάτοχος από `git config user.name`, έτος 2026), `README.md`
+- Create: `LICENSE` (MIT, κάτοχος από `git config user.name`, έτος 2026), `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, `CLAUDE.md` (μόνο `@AGENTS.md`), `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`. Το περιεχόμενο ακολουθεί το design §8.
 - Modify: `.env.example` (όλες οι μεταβλητές του design §1 με σχόλια, ίδια μορφή με το `render_env`), `docs/specs/*`, `docs/plans/*` (προσωπικές απόλυτες διαδρομές `/home/...` → `<repo>` / `<venv>`)
 - Test: `tests/test_repo_hygiene.py`
 
@@ -227,12 +227,13 @@
 
 - [ ] **Step 1: Test (`tests/test_repo_hygiene.py`)**:
   - κανένα tracked αρχείο (`git ls-files`) δεν ταιριάζει με `*.db`, `.env`, `data/`, `profile/`,
-  - κανένα tracked αρχείο δεν περιέχει `/home/` ή patterns κλειδιών (`sk-[A-Za-z0-9]{20,}`, `AIza[0-9A-Za-z_-]{30,}`, `gsk_[A-Za-z0-9]{20,}`, `\d{8,10}:[A-Za-z0-9_-]{30,}` για token Telegram),
+  - κανένα tracked αρχείο δεν περιέχει απόλυτη προσωπική διαδρομή (regex `/home/[a-z]`, `/Users/[A-Za-z]`, `[A-Z]:\\\\Users`) ή patterns κλειδιών (`sk-[A-Za-z0-9]{20,}`, `AIza[0-9A-Za-z_-]{30,}`, `gsk_[A-Za-z0-9]{20,}`, `\d{8,10}:[A-Za-z0-9_-]{30,}` για token Telegram). Εξαίρεση μόνο το ίδιο το `tests/test_repo_hygiene.py` (ορίζει τα patterns).
+  - υπάρχουν τα `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, `CLAUDE.md` και το PR template. Το `CLAUDE.md` περιέχει `@AGENTS.md`. Το `AGENTS.md` αναφέρει `.env`, `data/`, `pytest` και «απόλυτ».
   - κάθε μεταβλητή που διαβάζει το `config.py` υπάρχει στο `.env.example`,
   - κάθε flag του `--help` αναφέρεται στο README.
 - [ ] **Step 2: Υλοποίηση.** Έλεγχος ιστορικού: `git log --all -p | grep -E '<τα patterns>'` → κενό. Καταγράφεται στο report.
 - [ ] **Step 3: Επαλήθευση:** `$PY -m pytest -q` → pass.
-- [ ] **Step 4: Commit** `docs: full README, MIT license, complete .env.example`
+- [ ] **Step 4: Commit** `docs: README, license, contributing/security/agent rules, complete .env.example`
 
 ### Task 9 (controller): Μεταφορά των δεδομένων του χρήστη και ζωντανός έλεγχος
 
