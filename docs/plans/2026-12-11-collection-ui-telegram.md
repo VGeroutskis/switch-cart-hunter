@@ -36,6 +36,8 @@
 
 **Review:** per-task — persisted format (DROP TABLE, νέες διαδρομές δεδομένων)
 
+**Step 0 (πρώτο commit του task): μετονομασία πακέτου.** `git mv switch_watch switch_cart_hunter`, και όλα τα imports και οι αναφορές σε `switch_watch` μέσα σε `switch_cart_hunter/`, `tests/`, `.env.example` γίνονται `switch_cart_hunter`. Επαλήθευση: `git grep -n switch_watch -- ':!docs'` κενό, `$PY -m switch_cart_hunter --help` δουλεύει, `$PY -m pytest -q` περνά. Commit `refactor: rename package to switch_cart_hunter`. Τα υπόλοιπα βήματα του task γίνονται πάνω στο νέο όνομα.
+
 **Files:**
 - Modify: `switch_cart_hunter/config.py`, `switch_cart_hunter/state.py`, `switch_cart_hunter/db.py`, `switch_cart_hunter/ai/providers.py`, `switch_cart_hunter/ai/retrieval.py`, `switch_cart_hunter/__main__.py`, `switch_cart_hunter/watcher.py`, `switch_cart_hunter/web/server.py` (μόνο `run_ui_server` χωρίς παραμέτρους scheduler, σβήσιμο `/api/ai-settings` και `/api/auto-watch`), `.gitignore` (`data/`), `Pipfile` (`python_version = "3.12"`)
 - Modify: `tests/conftest.py`: το `tmp_db` γίνεται `synthetic_db` (βάση από `init_db` σε `tmp_path` με 10 καταστήματα και N συνθετικά games), και όλα τα tests που χρησιμοποιούσαν `tmp_db` μεταφέρονται σε αυτό
