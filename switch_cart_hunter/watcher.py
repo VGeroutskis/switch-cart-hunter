@@ -15,6 +15,7 @@ from switch_cart_hunter.ai import retrieval
 from switch_cart_hunter import catalog
 from switch_cart_hunter import db
 from switch_cart_hunter import state
+from switch_cart_hunter import telegram
 from switch_cart_hunter.runlock import run_lock
 from switch_cart_hunter.stores import search
 from switch_cart_hunter import text
@@ -522,4 +523,6 @@ def run_daily(notify: Callable[[], int] | None = None) -> None:
                 notify()
         except Exception as exc:
             print(f"[Daily] Απέτυχε: {type(exc).__name__}: {exc}")
+            if telegram.is_configured():  # type name only: the message text could carry a URL with the token
+                telegram.send_message(f"ο ημερήσιος έλεγχος απέτυχε: {type(exc).__name__}")
             raise

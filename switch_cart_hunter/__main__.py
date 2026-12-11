@@ -7,7 +7,7 @@ from switch_cart_hunter.ai import evals
 from switch_cart_hunter.ai import providers
 from switch_cart_hunter import db
 from switch_cart_hunter.runlock import RunBusy, app_is_running, run_lock
-from switch_cart_hunter import watcher
+from switch_cart_hunter import telegram, watcher
 from switch_cart_hunter.web import server
 
 def main():
@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--fb-login", action="store_true", help="Ανοίγει browser για χειροκίνητο login στο Facebook Marketplace")
     parser.add_argument("--profile-login", action="store_true", help="Ανοίγει browser με όλα τα καταστήματα για login / έλεγχο ασφαλείας από εσένα")
     parser.add_argument("--daily", action="store_true", help="Εκτελεί μία φορά τον ημερήσιο έλεγχο (κατάλογος αν χρειάζεται, τιμές, ειδοποιήσεις) και τερματίζει")
+    parser.add_argument("--telegram-test", action="store_true", help="Στέλνει δοκιμαστικό μήνυμα Telegram και τερματίζει")
     parser.add_argument("--visible", action="store_true", default=DEFAULT_VISIBLE, help="Ανοίγει τα παράθυρα του browser (όχι headless)")
     parser.add_argument("--check-game", help="Τίτλος παιχνιδιού για live έλεγχο της ροής (χωρίς εγγραφή στη βάση)")
     parser.add_argument("--check-store", help="Κατάστημα για --check-game")
@@ -27,6 +28,10 @@ def main():
 
     config.load_env()
     config.reload()
+    if args.telegram_test:
+        ok, msg = telegram.send_message("✅ Switch Cart Hunter: οι ειδοποιήσεις δουλεύουν")
+        print(msg)
+        sys.exit(0 if ok else 1)
     if not args.check_game:  # the live check is write-free: no migration or index rebuild
         db.init_db()
     providers.load_ai_runtime_settings()
@@ -65,7 +70,7 @@ def run_action(args):
         return
 
     if args.daily:
-        watcher.run_daily()
+        watcher.run_daily(telegram.notify_targets_hit)
         return
 
     if args.only_catalog:

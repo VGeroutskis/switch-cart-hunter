@@ -152,6 +152,16 @@ CREATE INDEX IF NOT EXISTS idx_collection_status ON user_collection(status);
 CREATE INDEX IF NOT EXISTS idx_listings_game ON store_listings(game_id, condition_type, price_eur);
 CREATE INDEX IF NOT EXISTS idx_listings_cache ON store_listings(game_id, store_id, condition_type, checked_at);
 CREATE INDEX IF NOT EXISTS idx_history_game ON price_history(game_id, recorded_at);
+
+CREATE TABLE IF NOT EXISTS telegram_notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    price_eur REAL NOT NULL,
+    listing_url TEXT NOT NULL,
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_tg_game_store_url ON telegram_notifications(game_id, store_id, listing_url, price_eur);
 """
 
 INITIAL_STORES = [

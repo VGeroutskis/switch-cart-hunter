@@ -15,6 +15,7 @@ from switch_cart_hunter.ai import retrieval
 from switch_cart_hunter import db
 from switch_cart_hunter import schedule
 from switch_cart_hunter import state
+from switch_cart_hunter import telegram
 from switch_cart_hunter import watcher
 from switch_cart_hunter.web import queries
 from switch_cart_hunter.web import render
@@ -312,7 +313,7 @@ def run_ui_server(
     for key in ("last_catalog_run", "last_prices_run"):  # status shows real last-run times after a restart
         state.RUNTIME_STATE[key] = db.get_meta_ts(key) or None
     stop = threading.Event()
-    schedule.start_scheduler(watcher.run_daily, stop)
+    schedule.start_scheduler(lambda: watcher.run_daily(telegram.notify_targets_hit), stop)
     print(f"Το UI τρέχει στο: http://{host}:{port}")
     print("Πάτα Ctrl+C για τερματισμό.")
     try:

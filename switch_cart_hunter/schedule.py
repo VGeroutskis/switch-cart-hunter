@@ -34,8 +34,8 @@ def start_scheduler(run: Callable[[], None], stop: threading.Event) -> threading
     def safe_run():
         try:
             run()
-        except Exception as exc:  # the thread must survive a failed run
-            print(f"[Scheduler] Ο ημερήσιος έλεγχος απέτυχε: {type(exc).__name__}: {exc}")
+        except Exception:  # the thread must survive a failed run; run_daily already logged and notified it
+            pass
 
     def loop():
         if should_catch_up(db.get_meta_ts("last_prices_run"), now(), config.DAILY_AT):
