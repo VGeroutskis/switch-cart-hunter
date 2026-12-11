@@ -2,8 +2,6 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from switch_cart_hunter.config import DEFAULT_AUTO_CATALOG, DEFAULT_AUTO_WATCH, DEFAULT_CACHE_TTL_SECONDS
-
 DB_LOCK = threading.Lock()
 CATALOG_LOCK = threading.Lock()
 PRICES_LOCK = threading.Lock()
@@ -16,17 +14,12 @@ _RUN_BLOCKED_STORES_LOCK = threading.RLock()
 RUNTIME_STATE = {
     "catalog_running": False,
     "prices_running": False,
-    "auto_watch_enabled": DEFAULT_AUTO_WATCH,
-    "auto_catalog_enabled": DEFAULT_AUTO_CATALOG,
-    "cache_ttl_seconds": DEFAULT_CACHE_TTL_SECONDS,
     "active_task": "",
     "progress_completed": 0,
     "progress_total": 0,
     "progress_started_at": None,
     "last_catalog_run": None,
     "last_prices_run": None,
-    "next_catalog_run": None,
-    "next_prices_run": None,
 }
 
 

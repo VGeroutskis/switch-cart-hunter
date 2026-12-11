@@ -76,7 +76,7 @@ def _analyze(candidate_price=None, code_price=None):
     return listing.analyze_listing_with_ai(GAME, "Skroutz", c, HTML, code_price, persist=False)
 
 
-def test_analyze_listing_accept_uses_code_price(tmp_db, monkeypatch):
+def test_analyze_listing_accept_uses_code_price(synthetic_db, monkeypatch):
     _fake_ai(monkeypatch, _ai_result())
     conn = get_db_connection()
     before = conn.execute("SELECT COUNT(*) FROM ai_listing_evidence").fetchone()[0]
@@ -134,7 +134,7 @@ def test_inspection_from_branches():
     assert inspection_from(True, True, 35.0, {}) == Inspection("accept", 35.0)
 
 
-def test_cache_hit_applies_same_acceptance_predicate(tmp_db, monkeypatch):
+def test_cache_hit_applies_same_acceptance_predicate(synthetic_db, monkeypatch):
     # Fresh result: decision=accept but platform=switch_2 -> rejected, yet stored with decision='accept'.
     _fake_ai(monkeypatch, _ai_result(platform="switch_2"))
     calls = []
@@ -148,7 +148,7 @@ def test_cache_hit_applies_same_acceptance_predicate(tmp_db, monkeypatch):
     assert first[0] is False and second[0] is False
 
 
-def test_cache_hit_accepted_without_price_is_review(tmp_db, monkeypatch):
+def test_cache_hit_accepted_without_price_is_review(synthetic_db, monkeypatch):
     _fake_ai(monkeypatch, _ai_result(price_evidence="τιμή 12,00 €"))  # unverifiable -> no price
     c = Candidate("The Legend of Zelda Echoes of Wisdom", "https://s/item", None, 1.0)
     first = listing.analyze_listing_with_ai(GAME, "Skroutz", c, HTML, None, persist=True)

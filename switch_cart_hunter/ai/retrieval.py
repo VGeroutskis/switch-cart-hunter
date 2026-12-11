@@ -63,10 +63,6 @@ def ensure_ai_schema(conn: sqlite3.Connection):
         details TEXT,
         FOREIGN KEY(run_id) REFERENCES ai_eval_runs(id) ON DELETE CASCADE
     );
-    CREATE TABLE IF NOT EXISTS ai_runtime_settings (
-        key TEXT PRIMARY KEY,
-        value TEXT
-    );
     CREATE TABLE IF NOT EXISTS ai_embeddings (
         entity_type TEXT NOT NULL,
         entity_id TEXT NOT NULL,

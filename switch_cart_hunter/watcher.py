@@ -2,12 +2,12 @@ import os
 import shutil
 import sys
 import tempfile
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-from switch_cart_hunter.config import BASE_URL, CATALOG_PAGE_TIMEOUT_MS, DEFAULT_CACHE_TTL_SECONDS, DEFAULT_VISIBLE, DEFAULT_WORKERS, SCHEDULER_POLL_SEC, USER_AGENT, USER_DATA_DIR, VIEWPORT_HEIGHT, VIEWPORT_WIDTH
+from switch_cart_hunter import config
+from switch_cart_hunter.config import BASE_URL, CATALOG_PAGE_TIMEOUT_MS, DEFAULT_VISIBLE, USER_AGENT, VIEWPORT_HEIGHT, VIEWPORT_WIDTH
 from switch_cart_hunter.ai import models
 from switch_cart_hunter.ai import providers
 from switch_cart_hunter.ai import retrieval
@@ -108,10 +108,10 @@ def copy_profile(src: str, dst: str) -> None:
         os.makedirs(dst)
 
 
-def _open_profile(p, visible: bool, user_data_dir: str = USER_DATA_DIR):
+def _open_profile(p, visible: bool, user_data_dir: str | None = None):
     """A persistent browser profile (cookies, consent, cleared checks). The real one needs PROFILE_LOCK."""
     context = p.chromium.launch_persistent_context(
-        user_data_dir=user_data_dir,
+        user_data_dir=str(user_data_dir or config.PROFILE_DIR),
         # Full Chromium (Playwright "new headless"), the same browser that --profile-login shows: the clearance
         # cookies you earn there stay valid. The default headless shell gets re-challenged by Skroutz/BestPrice.
         channel="chromium",
@@ -151,12 +151,12 @@ def worker_scan_chunk(chunk: list[tuple[dict, dict]], visible: bool):
         with tempfile.TemporaryDirectory(prefix="switch-profile-") as tmp:
             profile_copy = os.path.join(tmp, "profile")
             with state.PROFILE_LOCK:  # nobody in this process has the real profile open while it is copied
-                copy_profile(USER_DATA_DIR, profile_copy)
+                copy_profile(config.PROFILE_DIR, profile_copy)
             with models.sync_playwright() as p:
                 _scan_tasks(p, profile_copy, tasks, visible)
     if fb_tasks:
         with state.PROFILE_LOCK, models.sync_playwright() as p:
-            _scan_tasks(p, USER_DATA_DIR, fb_tasks, visible)
+            _scan_tasks(p, config.PROFILE_DIR, fb_tasks, visible)
 
 
 def check_pair(game_title: str, store_name: str, visible: bool) -> int:
@@ -203,16 +203,16 @@ def split_into_chunks(items: list, num_chunks: int) -> list[list]:
 
 def execute_pair_tasks(
     tasks: list[tuple[dict, dict]],
-    workers: int = DEFAULT_WORKERS,
+    workers: int | None = None,
     visible: bool = DEFAULT_VISIBLE,
     update_global_ts: bool = False,
     force_refresh: bool = False,
 ):
+    workers = workers or config.WORKERS
     if not tasks:
         return
 
-    with state.STATE_LOCK:
-        ttl_sec = 0 if force_refresh else int(state.RUNTIME_STATE.get("cache_ttl_seconds", DEFAULT_CACHE_TTL_SECONDS))
+    ttl_sec = 0 if force_refresh else config.CACHE_TTL_SECONDS
 
     pair_keys = [(int(g["id"]), int(st["id"]), str(st["condition_type"])) for g, st in tasks]
     cached_keys = db.get_cached_pairs(pair_keys, ttl_sec)
@@ -290,10 +290,11 @@ def execute_pair_tasks(
 
 def run_queue_price_watcher(
     queue_entries: list[dict],
-    workers: int = DEFAULT_WORKERS,
+    workers: int | None = None,
     visible: bool = DEFAULT_VISIBLE,
     force_refresh: bool = False,
 ):
+    workers = workers or config.WORKERS
     with state.PRICES_LOCK:
         with state.STATE_LOCK:
             state.RUNTIME_STATE["prices_running"] = True
@@ -358,7 +359,7 @@ def run_queue_price_watcher(
 
 
 def run_parallel_price_watcher(
-    workers: int = DEFAULT_WORKERS,
+    workers: int | None = None,
     visible: bool = DEFAULT_VISIBLE,
     game_ids: list[int] | None = None,
     store_ids: list[int] | None = None,
@@ -366,6 +367,7 @@ def run_parallel_price_watcher(
     update_global_ts: bool = True,
     force_refresh: bool = False,
 ):
+    workers = workers or config.WORKERS
     with state.PRICES_LOCK:
         with state.STATE_LOCK:
             state.RUNTIME_STATE["prices_running"] = True
@@ -442,7 +444,8 @@ def run_parallel_price_watcher(
                 state.RUNTIME_STATE["prices_running"] = False
 
 
-def run_catalog_scrape(workers: int = DEFAULT_WORKERS, visible: bool = DEFAULT_VISIBLE):
+def run_catalog_scrape(workers: int | None = None, visible: bool = DEFAULT_VISIBLE):
+    workers = workers or config.WORKERS
     with state.CATALOG_LOCK:
         with state.STATE_LOCK:
             state.RUNTIME_STATE["catalog_running"] = True
@@ -482,51 +485,6 @@ def run_catalog_scrape(workers: int = DEFAULT_WORKERS, visible: bool = DEFAULT_V
             state.end_progress()
             with state.STATE_LOCK:
                 state.RUNTIME_STATE["catalog_running"] = False
-
-
-def scheduler_loop(
-    workers: int,
-    visible: bool,
-    catalog_interval_sec: float,
-    price_interval_sec: float,
-    stop_event: threading.Event,
-):
-    while not stop_event.is_set():
-        now = time.time()
-        last_cat = db.get_meta_ts("last_catalog_run")
-        last_prc = db.get_meta_ts("last_prices_run")
-
-        next_cat = last_cat + catalog_interval_sec if last_cat else now
-        next_prc = last_prc + price_interval_sec if last_prc else now
-
-        with state.STATE_LOCK:
-            state.RUNTIME_STATE["last_catalog_run"] = last_cat or None
-            state.RUNTIME_STATE["last_prices_run"] = last_prc or None
-            state.RUNTIME_STATE["next_catalog_run"] = next_cat
-            state.RUNTIME_STATE["next_prices_run"] = next_prc
-            auto_cat = state.RUNTIME_STATE["auto_catalog_enabled"]
-            auto_watch = state.RUNTIME_STATE["auto_watch_enabled"]
-
-        if auto_cat and now >= next_cat and not state.CATALOG_LOCK.locked():
-            threading.Thread(
-                target=run_catalog_scrape,
-                args=(workers, visible),
-                daemon=True,
-            ).start()
-
-        if auto_watch and now >= next_prc and not state.PRICES_LOCK.locked():
-            threading.Thread(
-                target=run_parallel_price_watcher,
-                kwargs={
-                    "workers": workers,
-                    "visible": visible,
-                    "scope": "wanted",
-                    "update_global_ts": True,
-                },
-                daemon=True,
-            ).start()
-
-        stop_event.wait(timeout=SCHEDULER_POLL_SEC)
 
 
 def profile_login_flow(urls: list[str]):

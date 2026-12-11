@@ -3,7 +3,8 @@ import threading
 import time
 from collections import deque
 
-from switch_cart_hunter.config import AI_MAX_OUTPUT_TOKENS, DEFAULT_AI_MODELS, GROQ_MODEL, os
+from switch_cart_hunter import config
+from switch_cart_hunter.config import GROQ_MODEL, os
 from switch_cart_hunter.ai import models as models_mod
 from switch_cart_hunter.ai import retrieval
 from switch_cart_hunter import db
@@ -22,8 +23,8 @@ _AI_PROVIDER_KEYS = {
 AI_CONFIG_LOCK = threading.RLock()
 AI_AGENT_LOCK = threading.RLock()
 AI_RUNTIME = {
-    "enabled": bool(any(os.getenv(v) for v in _AI_PROVIDER_KEYS.values())) or os.getenv("SWITCH_AI_ENABLED", "0").strip().lower() in {"1", "true", "yes", "on"},
-    "model": os.getenv("SWITCH_AI_MODELS", os.getenv("SWITCH_AI_MODEL", DEFAULT_AI_MODELS)),
+    "enabled": False,
+    "model": "",
     "api_key_set_runtime": {name: False for name in _AI_PROVIDER_KEYS},
     "eval_running": False,
     "last_eval": None,
@@ -68,7 +69,7 @@ def ai_is_enabled() -> bool:
 
 def ai_model_chain() -> list[str]:
     with AI_CONFIG_LOCK:
-        raw = str(AI_RUNTIME.get("model") or DEFAULT_AI_MODELS)
+        raw = str(AI_RUNTIME.get("model") or config.DEFAULT_AI_MODELS)
     models = []
     raw = _normalize_ai_model_chain(raw)
     for item in re.split(r"[,;\n]+", raw):
@@ -117,64 +118,19 @@ def _normalize_ai_model_chain(raw: str) -> str:
 
 
 def load_ai_runtime_settings():
-    try:
-        with state.DB_LOCK:
-            conn = db.get_db_connection(); retrieval.ensure_ai_schema(conn)
-            rows = conn.execute("SELECT key,value FROM ai_runtime_settings").fetchall()
-            conn.close()
-        values = {r["key"]:r["value"] for r in rows}
-        with AI_CONFIG_LOCK:
-            saved_model = (values.get("model") or "").strip()
-            env_model = os.getenv("SWITCH_AI_MODELS", "").strip()
-            legacy_env_model = os.getenv("SWITCH_AI_MODEL", "").strip()
+    """Read AI settings from the environment only (.env is loaded into it at startup)."""
+    env_model = os.getenv("SWITCH_AI_MODELS", "").strip() or os.getenv("SWITCH_AI_MODEL", "").strip()
+    model = _normalize_ai_model_chain(env_model)
+    if model != env_model:
+        print("[AI] Removed legacy freellmapi:fusion from the model chain; using freellmapi:auto.")
+    flag = os.getenv("SWITCH_AI_ENABLED", "").strip().lower()
+    enabled = flag in {"1", "true", "yes", "on"} if flag else any(os.getenv(v) for v in _AI_PROVIDER_KEYS.values())
+    with AI_CONFIG_LOCK:
+        AI_RUNTIME["model"] = model or config.DEFAULT_AI_MODELS
+        AI_RUNTIME["enabled"] = enabled
 
-            # Normalize BOTH sources. In v4 only the SQLite value was normalized;
-            # an old SWITCH_AI_MODELS value in .env still forced Fusion at startup.
-            if env_model:
-                normalized_env = _normalize_ai_model_chain(env_model)
-                AI_RUNTIME["model"] = normalized_env or DEFAULT_AI_MODELS
-                if normalized_env != env_model:
-                    print("[AI] Removed legacy freellmapi:fusion from SWITCH_AI_MODELS; using freellmapi:auto.")
-            elif legacy_env_model:
-                normalized_env = _normalize_ai_model_chain(legacy_env_model)
-                AI_RUNTIME["model"] = normalized_env or DEFAULT_AI_MODELS
-                if normalized_env != legacy_env_model:
-                    print("[AI] Removed legacy freellmapi:fusion from SWITCH_AI_MODEL; using freellmapi:auto.")
-            elif saved_model:
-                normalized_saved = _normalize_ai_model_chain(saved_model)
-                # Migrate prior built-in defaults to the current default ordering.
-                old_defaults = {
-                    f"google:gemini-3.8-flash,cerebras:zai-glm-4.7,groq:{GROQ_MODEL},openrouter:google/gemini-3.8-flash,google:gemini-3.5-flash-lite,freellmapi:auto",
-                    f"freellmapi:auto,google:gemini-3.8-flash,cerebras:zai-glm-4.7,groq:{GROQ_MODEL},openrouter:google/gemini-3.8-flash,google:gemini-3.5-flash-lite",
-                    f"freellmapi:fusion,freellmapi:auto,google:gemini-3.8-flash,cerebras:zai-glm-4.7,groq:{GROQ_MODEL},openrouter:google/gemini-3.8-flash,google:gemini-3.5-flash-lite",
-                }
-                if saved_model in old_defaults:
-                    normalized_saved = DEFAULT_AI_MODELS
-                elif "," not in normalized_saved and normalized_saved.startswith("groq:"):
-                    normalized_saved = f"freellmapi:auto,{normalized_saved},google:gemini-3.8-flash,google:gemini-3.5-flash-lite"
-                elif normalized_saved.startswith("openai:") and not os.getenv("OPENAI_API_KEY"):
-                    normalized_saved = DEFAULT_AI_MODELS
-                AI_RUNTIME["model"] = normalized_saved or DEFAULT_AI_MODELS
 
-                # Persist the normalized setting so Fusion cannot return from SQLite.
-                if normalized_saved != saved_model:
-                    with state.DB_LOCK:
-                        conn = db.get_db_connection()
-                        retrieval.ensure_ai_schema(conn)
-                        conn.execute(
-                            "INSERT OR REPLACE INTO ai_runtime_settings(key,value) VALUES(?,?)",
-                            ("model", normalized_saved),
-                        )
-                        conn.commit()
-                        conn.close()
-                    print("[AI] Migrated saved model chain; freellmapi:fusion is now freellmapi:auto.")
-            else:
-                AI_RUNTIME["model"] = _normalize_ai_model_chain(str(AI_RUNTIME.get("model") or DEFAULT_AI_MODELS)) or DEFAULT_AI_MODELS
-
-            if values.get("enabled") is not None:
-                AI_RUNTIME["enabled"] = values["enabled"] == "1"
-    except Exception as exc:
-        print(f"[AI] Could not load saved settings: {exc}")
+load_ai_runtime_settings()
 
 
 def _provider_rpm_limit(provider: str) -> int:
@@ -430,7 +386,7 @@ def _run_ai_agent_sync(agent, prompt: str):
             result = _run_async_sync(
                 candidate_agent.run(
                     prompt,
-                    model_settings={"max_tokens": AI_MAX_OUTPUT_TOKENS},
+                    model_settings={"max_tokens": config.AI_MAX_OUTPUT_TOKENS},
                 )
             ).output
             with _AI_PROVIDER_STATE_LOCK:

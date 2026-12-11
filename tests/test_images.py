@@ -17,7 +17,7 @@ def old_db(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "images").mkdir()
     (tmp_path / "images" / "a.jpg").write_bytes(DATA)
-    conn = db.get_db_connection("nswitchex_normalized.db")
+    conn = db.get_db_connection()
     conn.executescript(db.SCHEMA_SQL)
     conn.execute("ALTER TABLE games ADD COLUMN image_local_path TEXT")
     for i, path in ((1, "images/a.jpg"), (2, None)):

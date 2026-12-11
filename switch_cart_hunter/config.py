@@ -2,89 +2,75 @@ import os
 import re
 from pathlib import Path
 
-def _load_project_dotenv() -> str | None:
-    """Load a project .env without requiring python-dotenv. Existing OS env wins."""
-    candidates = []
-    script_dir = str(Path(__file__).resolve().parents[1])
-    for directory in (script_dir, os.getcwd()):
-        candidate = os.path.join(directory, ".env")
-        if candidate not in candidates:
-            candidates.append(candidate)
-
-    loaded_from = None
-    for dotenv_path in candidates:
-        if not os.path.isfile(dotenv_path):
-            continue
-        try:
-            with open(dotenv_path, "r", encoding="utf-8-sig") as env_file:
-                for raw_line in env_file:
-                    line = raw_line.strip()
-                    if not line or line.startswith("#"):
-                        continue
-                    if line.startswith("export "):
-                        line = line[7:].lstrip()
-                    if "=" not in line:
-                        continue
-                    key, value = line.split("=", 1)
-                    key = key.strip()
-                    value = value.strip()
-                    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-                        continue
-                    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"\"", "'"}:
-                        value = value[1:-1]
-                    else:
-                        value = re.split(r"\s+#", value, maxsplit=1)[0].rstrip()
-                    # Do not overwrite variables explicitly supplied by the shell/service.
-                    if key not in os.environ:
-                        os.environ[key] = value
-            loaded_from = dotenv_path
-            print(f"[CONFIG] Loaded environment from {dotenv_path}")
-            # Load only one project .env to avoid surprising precedence.
-            break
-        except OSError as exc:
-            print(f"[CONFIG] Could not read {dotenv_path}: {exc}")
-    return loaded_from
-
-
-_DOTENV_PATH = _load_project_dotenv()
-
-
-# ==============================================================================
-# APP CONFIGURATION
-# ==============================================================================
-# GROQ SETTINGS — όρισε το GROQ_API_KEY στο environment ή από το UI.
-# Μην ενσωματώνεις API keys μέσα στον πηγαίο κώδικα.
-GROQ_API_KEY = ""
+REPO_ROOT = Path(__file__).resolve().parents[1]
 GROQ_MODEL = "openai/gpt-oss-120b"
-# Comma-separated PydanticAI model chain. Each provider is used only when its key exists.
-# Example: google:gemini-3.8-flash,groq:openai/gpt-oss-120b,openai:gpt-5-mini
-# Fusion is intentionally excluded from defaults. Independent AI calls and marketplace workers run concurrently.
-DEFAULT_AI_MODELS = os.getenv("SWITCH_AI_MODELS", f"freellmapi:auto,google:gemini-3.8-flash,cerebras:zai-glm-4.7,groq:{GROQ_MODEL},openrouter:google/gemini-3.8-flash,google:gemini-3.5-flash-lite")
 GROQ_AI_ENABLED = True  # AI activates only when at least one configured provider key exists.
 GROQ_ENABLE_EMBEDDINGS = False  # Optional embeddings remain separate from chat providers.
+_BUILTIN_AI_MODELS = f"freellmapi:auto,google:gemini-3.8-flash,cerebras:zai-glm-4.7,groq:{GROQ_MODEL},openrouter:google/gemini-3.8-flash,google:gemini-3.5-flash-lite"
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
-# Προτεραιότητα: key γραμμένο εδώ, αλλιώς μεταβλητή περιβάλλοντος.
-_GROQ_API_KEY_EFFECTIVE = GROQ_API_KEY.strip() or os.getenv("GROQ_API_KEY", "").strip()
-if _GROQ_API_KEY_EFFECTIVE:
-    os.environ["GROQ_API_KEY"] = _GROQ_API_KEY_EFFECTIVE
+
+def env_int(name: str, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(hi, int(os.environ.get(name, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_daily_at(value: str | None) -> str:
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", (value or "").strip())
+    return f"{int(m[1]):02d}:{m[2]}" if m else "09:00"
+
+
+def load_env() -> bool:
+    """Load ENV_PATH into os.environ without overriding variables already set by the OS. Returns whether it existed."""
+    if not ENV_PATH.is_file():
+        return False
+    for raw_line in ENV_PATH.read_text(encoding="utf-8-sig").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        key, sep, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            continue
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"\"", "'"}:
+            value = value[1:-1]
+        else:
+            value = re.split(r"\s+#", value, maxsplit=1)[0].rstrip()
+        os.environ.setdefault(key, value)
+    return True
+
+
+def reload() -> None:
+    """Recompute every env-derived constant. Read them as config.X at use time so a reload takes effect everywhere."""
+    global DATA_DIR, ENV_PATH, DB_PATH, PROFILE_DIR, LOCK_PATH
+    global HOST, PORT, WORKERS, CACHE_TTL_SECONDS, DAILY_AT, CATALOG_EVERY_DAYS, ALLOWED_HOSTS
+    global TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, DEFAULT_AI_MODELS, AI_MAX_OUTPUT_TOKENS
+    DATA_DIR = Path(os.environ.get("SWITCH_DATA_DIR") or REPO_ROOT / "data")
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    ENV_PATH, DB_PATH, PROFILE_DIR, LOCK_PATH = DATA_DIR / ".env", DATA_DIR / "switch.db", DATA_DIR / "profile", DATA_DIR / ".run.lock"
+    HOST = os.environ.get("SWITCH_HOST") or "127.0.0.1"
+    PORT = env_int("SWITCH_PORT", 8080, 1, 65535)
+    WORKERS = env_int("SWITCH_WORKERS", 10, 1, 12)
+    CACHE_TTL_SECONDS = env_int("SWITCH_CACHE_TTL_SECONDS", 3600, 0, 7 * 86400)
+    DAILY_AT = parse_daily_at(os.environ.get("SWITCH_DAILY_AT"))
+    CATALOG_EVERY_DAYS = env_int("SWITCH_CATALOG_EVERY_DAYS", 7, 1, 365)
+    ALLOWED_HOSTS = frozenset(_LOCAL_HOSTS) | {h.strip() for h in os.environ.get("SWITCH_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    DEFAULT_AI_MODELS = os.environ.get("SWITCH_AI_MODELS") or _BUILTIN_AI_MODELS
+    # Structured replies stay below common free-tier output-token/minute limits (e.g. Groq 1,000 OTPM).
+    AI_MAX_OUTPUT_TOKENS = env_int("SWITCH_AI_MAX_OUTPUT_TOKENS", 650, 350, 900)
+
+
+reload()
 
 BASE_URL = "https://nswitchex.com"
-DB_NAME = "nswitchex_normalized.db"
-USER_DATA_DIR = ".playwright_profile"
-DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8080
-DEFAULT_CATALOG_HOURS = 12.0
-DEFAULT_PRICE_MINUTES = 10.0
-DEFAULT_CACHE_TTL_SECONDS = 3600  # 1 ώρα cache απευθείας από τη βάση
 
-try:
-    DEFAULT_WORKERS = max(1, min(12, int(os.getenv("SWITCH_WORKERS", "10"))))
-except (TypeError, ValueError):
-    DEFAULT_WORKERS = 8
 DEFAULT_VISIBLE = False
-DEFAULT_AUTO_WATCH = False
-DEFAULT_AUTO_CATALOG = False
-DEFAULT_STORES_CHECKED = False
 
 VIEWPORT_WIDTH = 1366
 VIEWPORT_HEIGHT = 768
@@ -106,11 +92,6 @@ MIN_VALID_PRICE_EUR = 8.0
 MAX_VALID_PRICE_EUR = 250.0
 MAX_LISTING_TITLE_LEN = 120
 MAX_DETAIL_CHECKS = 5  # Detail pages (and AI calls) per store; cheapest accepted of these wins.
-# Keep structured replies below common free-tier output-token/minute limits (e.g. Groq 1,000 OTPM).
-try:
-    AI_MAX_OUTPUT_TOKENS = max(350, min(900, int(os.getenv("SWITCH_AI_MAX_OUTPUT_TOKENS", "650"))))
-except (TypeError, ValueError):
-    AI_MAX_OUTPUT_TOKENS = 650
 AI_DISCOVERY_MAX_LINKS = 40
 AI_DISCOVERY_VISIBLE_TEXT_CHARS = 3000
 AI_DISCOVERY_CONTEXT_CHARS = 150

@@ -2,7 +2,8 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from switch_cart_hunter.config import DB_NAME, MIN_IMAGE_BYTES
+from switch_cart_hunter import config
+from switch_cart_hunter.config import MIN_IMAGE_BYTES
 from switch_cart_hunter.ai import retrieval
 from switch_cart_hunter import state
 
@@ -168,7 +169,7 @@ INITIAL_STORES = [
 
 
 def get_db_connection(db_name: str | None = None) -> sqlite3.Connection:
-    target_db = db_name or DB_NAME
+    target_db = db_name or config.DB_PATH
     conn = sqlite3.connect(target_db, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
@@ -180,6 +181,7 @@ def ensure_schema_migrations(conn: sqlite3.Connection):
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(store_listings)").fetchall()}
     if "last_status" not in cols:
         conn.execute("ALTER TABLE store_listings ADD COLUMN last_status TEXT NOT NULL DEFAULT 'not_found'")
+    conn.execute("DROP TABLE IF EXISTS ai_runtime_settings")
 
 
 IMAGE_MIMES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
@@ -242,7 +244,7 @@ def migrate_images_to_db(conn: sqlite3.Connection, images_root: str = ".") -> in
     return imported
 
 
-def init_db(db_name: str = DB_NAME):
+def init_db(db_name: str | None = None):
     with state.DB_LOCK:
         conn = get_db_connection(db_name)
         conn.executescript(SCHEMA_SQL)

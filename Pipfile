@@ -14,4 +14,4 @@ logfire-api = "==6.2.0"
 pytest = "*"
 
 [requires]
-python_version = "3.15"
+python_version = "3.12"

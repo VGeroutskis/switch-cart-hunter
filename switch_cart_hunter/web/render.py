@@ -1,7 +1,7 @@
 import html
 import json
 
-from switch_cart_hunter.config import DEFAULT_CACHE_TTL_SECONDS, DEFAULT_STORES_CHECKED
+from switch_cart_hunter import config
 from switch_cart_hunter import db
 from switch_cart_hunter import state
 
@@ -81,12 +81,11 @@ def render_html(games: list[dict], all_stores: list[dict]) -> str:
     with state.STATE_LOCK:
         last_cat_str = db.fmt_ts(state.RUNTIME_STATE["last_catalog_run"])
         last_prc_str = db.fmt_ts(state.RUNTIME_STATE["last_prices_run"])
-        auto_watch = state.RUNTIME_STATE["auto_watch_enabled"]
-        ttl_hours = round(int(state.RUNTIME_STATE.get("cache_ttl_seconds", DEFAULT_CACHE_TTL_SECONDS)) / 3600, 1)
+    ttl_hours = round(config.CACHE_TTL_SECONDS / 3600, 1)
 
     stores_dict_json = json.dumps({str(s["id"]): s["name"] for s in all_stores}, ensure_ascii=False)
-    checked_attr = "checked" if DEFAULT_STORES_CHECKED else ""
-    initial_checked_count = len(all_stores) if DEFAULT_STORES_CHECKED else 0
+    checked_attr = ""
+    initial_checked_count = 0
 
     global_store_pills = []
     for st in all_stores:
@@ -277,9 +276,6 @@ def render_html(games: list[dict], all_stores: list[dict]) -> str:
             <button type="button" class="btn active-view" id="btnViewGrid" onclick="setViewMode('grid')">Grid</button>
             <button type="button" class="btn" id="btnViewTable" onclick="setViewMode('table')">Table</button>
             <button type="button" class="btn" onclick="openAISettings()">✦ AI Agent / Evals</button>
-            <button type="button" class="btn {'on' if auto_watch else 'off'}" id="btnAutoWatch" onclick="toggleAutoWatch()">
-                Auto-Watch: {'ON' if auto_watch else 'OFF'}
-            </button>
             <button type="button" class="btn" onclick="scanGames('wanted', false)">↻ Watchlist</button>
             <button type="button" class="btn" onclick="scanGames('wanted', true)" title="Αγνόηση cache για Watchlist">⚡ Force Watch</button>
             <button type="button" class="btn" onclick="scanGames('all', false)">↻ Όλα</button>
@@ -397,20 +393,8 @@ def render_html(games: list[dict], all_stores: list[dict]) -> str:
   <div style="max-width:680px;margin:5vh auto;background:#151b29;border:1px solid #334155;border-radius:14px;padding:20px;color:#f1f5f9;box-shadow:0 20px 70px #0009;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><h2 style="margin:0;">Multi-Model AI Agent · Search, Parsing &amp; Evals</h2><button class="btn" onclick="closeAISettings()">✕</button></div>
     <p style="color:#94a3b8;font-size:.85rem;line-height:1.5;">Ο AI agent σχεδιάζει αναζητήσεις ανά marketplace, επιλέγει υποψήφιες αγγελίες και σελίδες, εξάγει τίτλους και τιμές και αποφασίζει αν πρόκειται για το σωστό φυσικό παιχνίδι Switch 1 προς πώληση. Δεν εκτελούνται ντετερμινιστικοί κανόνες σημασιολογικού parsing. Παραμένουν μόνο τεχνικοί έλεγχοι προέλευσης URL/αποδεικτικών στοιχείων και πρόσβασης. Το AI είναι απαραίτητο για το scraping. Τα αποσπάσματα σελίδων αποστέλλονται στα model providers με τη σειρά προτεραιότητας. Αν ένα provider αποτύχει ή εξαντλήσει quota, γίνεται failover στο επόμενο.</p>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0;">
-      <label style="font-size:.8rem;grid-column:1/-1;">Models σε σειρά προτεραιότητας (comma separated)<input id="aiModelInput" type="text" placeholder="freellmapi:auto,google:gemini-3.8-flash,cerebras:zai-glm-4.7,groq:openai/gpt-oss-120b,openrouter:google/gemini-3.8-flash,google:gemini-3.5-flash-lite" style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b0e14;color:#fff;border:1px solid #334155;border-radius:7px;"></label>
-      <label style="font-size:.8rem;">Google Gemini API key<input id="aiGoogleKeyInput" type="password" placeholder="AIza..." style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b0e14;color:#fff;border:1px solid #334155;border-radius:7px;"></label>
-      <label style="font-size:.8rem;">Groq API key<input id="aiGroqKeyInput" type="password" placeholder="gsk_..." style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b0e14;color:#fff;border:1px solid #334155;border-radius:7px;"></label>
-      <label style="font-size:.8rem;">OpenAI API key<input id="aiOpenAIKeyInput" type="password" placeholder="sk-..." style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b0e14;color:#fff;border:1px solid #334155;border-radius:7px;"></label>
-      <label style="font-size:.8rem;">Anthropic API key<input id="aiAnthropicKeyInput" type="password" placeholder="sk-ant-..." style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b0e14;color:#fff;border:1px solid #334155;border-radius:7px;"></label>
-      <label style="font-size:.8rem;">OpenRouter API key<input id="aiOpenRouterKeyInput" type="password" placeholder="sk-or-v1-..." style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b0e14;color:#fff;border:1px solid #334155;border-radius:7px;"></label>
-      <label style="font-size:.8rem;">Cerebras API key<input id="aiCerebrasKeyInput" type="password" placeholder="Cerebras API key" style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b0e14;color:#fff;border:1px solid #334155;border-radius:7px;"></label>
-      <label style="font-size:.8rem;grid-column:1/-1;">FreeLLMAPI unified API key<input id="aiFreeLLMAPIKeyInput" type="password" placeholder="freellmapi-..." style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b0e14;color:#fff;border:1px solid #334155;border-radius:7px;"></label>
-    </div>
-    <label style="display:flex;align-items:center;gap:8px;font-size:.85rem;margin:10px 0;"><input type="checkbox" id="aiEnabledInput"> Ενεργοποίηση AI Agent (απαραίτητο για το scraping· αυξάνει χρόνο και κόστος API)</label>
     <div id="aiStatusText" style="font-size:.82rem;color:#94a3b8;margin:10px 0;">Φόρτωση κατάστασης...</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
-      <button class="btn primary" onclick="saveAISettings()">Αποθήκευση ρυθμίσεων</button>
       <button class="btn" onclick="runAIEvals()">▶ Run Evals</button>
       <button class="btn" onclick="rebuildAIIndex()">↻ Rebuild Index</button>
     </div>

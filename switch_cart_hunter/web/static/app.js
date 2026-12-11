@@ -8,19 +8,10 @@ async function refreshAIStatus() {
   const box = document.getElementById('aiStatusText');
   try {
     const r = await fetch('/api/ai-status'); const d = await r.json();
-    document.getElementById('aiEnabledInput').checked = !!d.enabled;
-    document.getElementById('aiModelInput').value = d.model || 'freellmapi:auto,google:gemini-3.8-flash,cerebras:zai-glm-4.7,groq:openai/gpt-oss-120b,openrouter:google/gemini-3.8-flash,google:gemini-3.5-flash-lite';
     box.textContent = `PydanticAI: ${d.available ? 'installed' : 'NOT installed'} · Providers: ${JSON.stringify(d.provider_health || d.providers || {})} · Models: ${d.model} · Index: ${d.indexed_games || 0} games / ${d.indexed_listings || 0} listings / ${d.embedded_listings || 0} vectors · Last eval: ${d.last_eval || '—'}${d.last_error ? ' · Error: ' + d.last_error : ''}`;
     if (d.last_eval_summary) document.getElementById('aiEvalOutput').textContent = JSON.stringify(d.last_eval_summary, null, 2);
     if (d.eval_running) setTimeout(refreshAIStatus, 2500);
   } catch(e) { box.textContent = 'Αποτυχία ανάγνωσης AI status: ' + e; }
-}
-async function saveAISettings() {
-  const payload = {enabled: document.getElementById('aiEnabledInput').checked, model: document.getElementById('aiModelInput').value.trim(), api_keys: {google:document.getElementById('aiGoogleKeyInput').value,groq:document.getElementById('aiGroqKeyInput').value,openai:document.getElementById('aiOpenAIKeyInput').value,anthropic:document.getElementById('aiAnthropicKeyInput').value,openrouter:document.getElementById('aiOpenRouterKeyInput').value,cerebras:document.getElementById('aiCerebrasKeyInput').value,freellmapi:document.getElementById('aiFreeLLMAPIKeyInput').value}};
-  const r = await fetch('/api/ai-settings', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-  const d = await r.json(); ['aiGoogleKeyInput','aiGroqKeyInput','aiOpenAIKeyInput','aiAnthropicKeyInput','aiOpenRouterKeyInput','aiCerebrasKeyInput','aiFreeLLMAPIKeyInput'].forEach(id=>document.getElementById(id).value='');
-  document.getElementById('aiStatusText').textContent = d.message || (d.ok ? 'Αποθηκεύτηκαν οι ρυθμίσεις.' : 'Σφάλμα ρυθμίσεων.');
-  await refreshAIStatus();
 }
 async function runAIEvals() {
   const out = document.getElementById('aiEvalOutput'); out.textContent = 'Εκτέλεση regression evals...';
@@ -140,17 +131,6 @@ async function runCustomQueue(forceRefresh = false) {
     if (!data.ok) { showToast(data.message); return; }
     clearCustomQueue();
     await waitUntilIdleAndRefresh(gameIds);
-}
-async function toggleAutoWatch() {
-    const res = await fetch('/api/auto-watch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    const data = await res.json();
-    if (data.ok) {
-        const btn = document.getElementById('btnAutoWatch');
-        btn.textContent = `Auto-Watch: ${data.enabled ? 'ON' : 'OFF'}`;
-        btn.classList.toggle('on', data.enabled);
-        btn.classList.toggle('off', !data.enabled);
-        showToast(`Auto-Watch ${data.enabled ? 'ενεργοποιήθηκε' : 'απενεργοποιήθηκε'}`);
-    }
 }
 function updateSelectionUI() {
     const count = selectedIds.size;

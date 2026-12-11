@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-import re
 import sqlite3
 import threading
 import time
@@ -8,7 +7,8 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import unquote, urlparse
 
-from switch_cart_hunter.config import DEFAULT_AI_MODELS, DEFAULT_CATALOG_HOURS, DEFAULT_HOST, DEFAULT_PORT, DEFAULT_PRICE_MINUTES, DEFAULT_VISIBLE, DEFAULT_WORKERS, os
+from switch_cart_hunter import config
+from switch_cart_hunter.config import DEFAULT_VISIBLE
 from switch_cart_hunter.ai import evals
 from switch_cart_hunter.ai import providers
 from switch_cart_hunter.ai import retrieval
@@ -23,7 +23,7 @@ STATIC_TYPES = {"app.css": "text/css; charset=utf-8", "app.js": "application/jav
 
 
 class CollectionHandler(BaseHTTPRequestHandler):
-    workers = DEFAULT_WORKERS
+    workers = None  # None: watcher falls back to config.WORKERS
     visible = DEFAULT_VISIBLE
 
     def log_message(self, format, *args):
@@ -132,8 +132,7 @@ class CollectionHandler(BaseHTTPRequestHandler):
                 payload = {
                     "catalog_running": state.RUNTIME_STATE["catalog_running"],
                     "prices_running": state.RUNTIME_STATE["prices_running"],
-                    "auto_watch_enabled": state.RUNTIME_STATE["auto_watch_enabled"],
-                    "cache_ttl_seconds": state.RUNTIME_STATE["cache_ttl_seconds"],
+                    "cache_ttl_seconds": config.CACHE_TTL_SECONDS,
                     "active_task": state.RUNTIME_STATE["active_task"],
                     "progress_completed": comp,
                     "progress_total": tot,
@@ -141,8 +140,6 @@ class CollectionHandler(BaseHTTPRequestHandler):
                     "finish_clock": finish_clock,
                     "last_catalog_run": db.fmt_ts(state.RUNTIME_STATE["last_catalog_run"]),
                     "last_prices_run": db.fmt_ts(state.RUNTIME_STATE["last_prices_run"]),
-                    "next_catalog_run": db.fmt_ts(state.RUNTIME_STATE["next_catalog_run"]),
-                    "next_prices_run": db.fmt_ts(state.RUNTIME_STATE["next_prices_run"]),
                 }
             self._send_json(payload)
             return
@@ -165,50 +162,6 @@ class CollectionHandler(BaseHTTPRequestHandler):
         raw_body = self.rfile.read(length).decode("utf-8") if length else "{}"
         data = json.loads(raw_body)
 
-        if self.path == "/api/ai-settings":
-            model = str(data.get("model") or DEFAULT_AI_MODELS).strip()[:600]
-            enabled = bool(data.get("enabled", False))
-            supplied_keys = data.get("api_keys") or {}
-            # Backward compatibility with the old single Groq-key field.
-            if data.get("api_key") and not supplied_keys.get("groq"):
-                supplied_keys["groq"] = data.get("api_key")
-            accepted_keys = {}
-            for provider, env_name in providers._AI_PROVIDER_KEYS.items():
-                value = str(supplied_keys.get(provider) or "").strip()
-                if value:
-                    os.environ[env_name] = value
-                    accepted_keys[provider] = True
-            if enabled and not providers.ai_is_available():
-                self._send_json({"ok":False,"message":"Λείπει το PydanticAI. Εγκατάστησε: pip install -U \"pydantic-ai-slim[groq,google,openai,anthropic,openrouter,cerebras]\" pydantic-evals"}, status=400)
-                return
-            models = [m.strip() for m in re.split(r"[,;\n]+", model) if m.strip()]
-            configured_models = [m for m in models if providers._provider_configured(m)]
-            if enabled and not configured_models:
-                self._send_json({"ok":False,"message":"Δεν υπάρχει API key για κανένα από τα επιλεγμένα providers. Πρόσθεσε τουλάχιστον ένα API key από τους επιλεγμένους providers."}, status=400)
-                return
-            with providers.AI_CONFIG_LOCK:
-                providers.AI_RUNTIME["model"] = model
-                providers.AI_RUNTIME["enabled"] = enabled
-                for provider in accepted_keys:
-                    providers.AI_RUNTIME["api_key_set_runtime"][provider] = True
-                providers.AI_RUNTIME["last_error"] = None
-            with state.DB_LOCK:
-                conn = db.get_db_connection(); retrieval.ensure_ai_schema(conn)
-                conn.execute("INSERT INTO ai_runtime_settings(key,value) VALUES('model',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (model,))
-                conn.execute("INSERT INTO ai_runtime_settings(key,value) VALUES('enabled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", ("1" if enabled else "0",))
-                conn.commit(); conn.close()
-            with providers.AI_AGENT_LOCK:
-                providers._AI_AGENTS.clear()
-                providers._AI_AGENT_KIND_BY_ID.clear()
-            with providers._AI_PROVIDER_STATE_LOCK:
-                providers._AI_PROVIDER_COOLDOWN.clear()
-                providers._AI_PROVIDER_HEALTH.clear()
-            with providers._AI_PROVIDER_SLOT_LOCK:
-                for provider_calls in providers._AI_PROVIDER_CALL_TIMES.values():
-                    provider_calls.clear()
-            self._send_json({"ok":True,"message":"Οι ρυθμίσεις multi-provider AI ενημερώθηκαν. Τα keys από το UI ισχύουν προσωρινά· για μόνιμη αποθήκευση πρόσθεσέ τα στο .env δίπλα στο πρόγραμμα."})
-            return
-
         if self.path == "/api/ai-evals":
             started = evals.start_ai_eval_thread()
             self._send_json({"ok":started,"message":"Τα evals ξεκίνησαν στο background." if started else "Τα evals εκτελούνται ήδη."})
@@ -220,16 +173,6 @@ class CollectionHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok":True,"message":"Το product και listing index ανανεώθηκε."})
             except Exception as exc:
                 self._send_json({"ok":False,"message":f"Index error: {type(exc).__name__}: {exc}"}, status=500)
-            return
-
-        if self.path == "/api/auto-watch":
-            with state.STATE_LOCK:
-                if "enabled" in data:
-                    state.RUNTIME_STATE["auto_watch_enabled"] = bool(data["enabled"])
-                else:
-                    state.RUNTIME_STATE["auto_watch_enabled"] = not state.RUNTIME_STATE["auto_watch_enabled"]
-                enabled = state.RUNTIME_STATE["auto_watch_enabled"]
-            self._send_json({"ok": True, "enabled": enabled})
             return
 
         if self.path == "/api/update":
@@ -355,26 +298,15 @@ class CollectionHandler(BaseHTTPRequestHandler):
 
 
 def run_ui_server(
-    host: str = DEFAULT_HOST,
-    port: int = DEFAULT_PORT,
-    workers: int = DEFAULT_WORKERS,
+    host: str | None = None,
+    port: int | None = None,
+    workers: int | None = None,
     visible: bool = DEFAULT_VISIBLE,
-    with_scheduler: bool = True,
-    catalog_hours: float = DEFAULT_CATALOG_HOURS,
-    price_minutes: float = DEFAULT_PRICE_MINUTES,
 ):
-    CollectionHandler.workers = workers
+    CollectionHandler.workers = workers or config.WORKERS
     CollectionHandler.visible = visible
 
-    stop_event = threading.Event()
-    if with_scheduler:
-        sched_thread = threading.Thread(
-            target=watcher.scheduler_loop,
-            args=(workers, visible, catalog_hours * 3600.0, price_minutes * 60.0, stop_event),
-            daemon=True,
-        )
-        sched_thread.start()
-
+    host, port = host or config.HOST, port or config.PORT
     server = HTTPServer((host, port), CollectionHandler)
     print(f"Το UI τρέχει στο: http://{host}:{port}")
     print("Πάτα Ctrl+C για τερματισμό.")
@@ -382,5 +314,4 @@ def run_ui_server(
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nΤερματισμός server και background tasks...")
-        stop_event.set()
         server.server_close()

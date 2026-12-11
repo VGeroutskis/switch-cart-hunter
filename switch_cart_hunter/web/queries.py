@@ -2,14 +2,14 @@ import csv
 import io
 from datetime import datetime, timezone
 
-from switch_cart_hunter.config import DB_NAME, DEFAULT_CACHE_TTL_SECONDS
+from switch_cart_hunter import config
 from switch_cart_hunter import db
 from switch_cart_hunter import state
 from switch_cart_hunter import text
 
 def fetch_all_stores() -> list[dict]:
     with state.DB_LOCK:
-        conn = db.get_db_connection(DB_NAME)
+        conn = db.get_db_connection()
         stores = [dict(s) for s in conn.execute("SELECT id, name, condition_type FROM stores ORDER BY id ASC").fetchall()]
         conn.close()
     return stores
@@ -20,9 +20,7 @@ def format_cache_age(checked_at_str: str | None, now_utc_ts: float) -> tuple[str
     if not ts:
         return None, False
     age_sec = max(0.0, now_utc_ts - ts)
-    with state.STATE_LOCK:
-        ttl = int(state.RUNTIME_STATE.get("cache_ttl_seconds", DEFAULT_CACHE_TTL_SECONDS))
-    is_fresh = age_sec < ttl
+    is_fresh = age_sec < config.CACHE_TTL_SECONDS
     if age_sec < 60:
         return f"{int(age_sec)}s", is_fresh
     if age_sec < 3600:
@@ -32,7 +30,7 @@ def format_cache_age(checked_at_str: str | None, now_utc_ts: float) -> tuple[str
 
 def fetch_game_detail_and_history(game_id: int) -> dict:
     with state.DB_LOCK:
-        conn = db.get_db_connection(DB_NAME)
+        conn = db.get_db_connection()
         game_row = conn.execute(
             """
             SELECT g.id, g.title, g.status AS release_status, g.release_date, g.metascore,
@@ -101,7 +99,7 @@ def fetch_game_detail_and_history(game_id: int) -> dict:
 def fetch_games_with_stores(game_ids: list[int] | None = None) -> list[dict]:
     now_utc_ts = state.utc_now().timestamp()
     with state.DB_LOCK:
-        conn = db.get_db_connection(DB_NAME)
+        conn = db.get_db_connection()
         rel_cols = {row["name"] for row in conn.execute("PRAGMA table_info(game_releases)").fetchall()}
         cart_col = "cart_type" if "cart_type" in rel_cols else ("cartridge_type" if "cartridge_type" in rel_cols else "NULL")
         price_col = "msrp_amount" if "msrp_amount" in rel_cols else ("price_amount" if "price_amount" in rel_cols else "NULL")
@@ -303,7 +301,7 @@ def fetch_games_with_stores(game_ids: list[int] | None = None) -> list[dict]:
 
 def save_user_item(game_id: int, status: str, target_price, notes: str):
     with state.DB_LOCK:
-        conn = db.get_db_connection(DB_NAME)
+        conn = db.get_db_connection()
         if status == "none" and not target_price and not notes.strip():
             conn.execute("DELETE FROM user_collection WHERE game_id = ?", (game_id,))
         else:
@@ -327,7 +325,7 @@ def bulk_update_user_items(game_ids: list[int], status: str | None = None, targe
     if not game_ids:
         return
     with state.DB_LOCK:
-        conn = db.get_db_connection(DB_NAME)
+        conn = db.get_db_connection()
         for gid in game_ids:
             existing = conn.execute(
                 "SELECT status, target_price, notes FROM user_collection WHERE game_id = ?",
