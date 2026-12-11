@@ -195,7 +195,7 @@
 - Produces: image που τρέχει τον UI server ως non-root `app` (UID 1000), `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`, `HEALTHCHECK` (curl ή python στο `/`). Το entrypoint περνά τα ορίσματα στο CLI. Compose όπως στο design §7.
 
 - [ ] **Step 1: Test (`tests/test_docker_files.py`)**:
-  - το compose δημοσιεύει **μόνο** `127.0.0.1:8080:8080` και έχει `image: ${SWITCH_IMAGE:-ghcr.io/…/switch-cart-hunter:latest}`, `build: .`, `./data:/data`, `TZ`, `restart: unless-stopped` και `shm_size`,
+  - το compose δημοσιεύει **μόνο** `127.0.0.1:8080:8080` και έχει `image: ${SWITCH_IMAGE:-ghcr.io/…/switch-cart-hunter:latest}`, `build: .`, `./data:/data`, **χωρίς** `TZ` στο `environment` (έρχεται από το `.env`), `restart: unless-stopped` και `shm_size`,
   - το `.dockerignore` περιέχει `data/`, `.env`, `*.db*`, `.git`,
   - οι εκδόσεις στο `requirements.txt` ταιριάζουν με το `Pipfile`,
   - το workflow έχει jobs `test` και `image` με `needs: test`, `platforms: linux/amd64,linux/arm64`, `permissions` με `packages: write`, και trigger σε `push` στο `main` και σε tags `v*`.

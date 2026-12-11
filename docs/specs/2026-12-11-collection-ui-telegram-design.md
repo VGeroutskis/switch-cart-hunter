@@ -83,7 +83,7 @@
 | `SWITCH_DAILY_AT` | `09:00` | ώρα ημερήσιου ελέγχου (τοπική ώρα, `TZ`) |
 | `SWITCH_CATALOG_EVERY_DAYS` | `7` | ανανέωση καταλόγου μέσα στον ημερήσιο έλεγχο |
 | `SWITCH_ALLOWED_HOSTS` | κενό | επιπλέον hostnames για το Host allowlist (§3), μόνο αν ανοίξεις την εφαρμογή στο δίκτυο |
-| `TZ` | `Europe/Athens` στο compose | ζώνη ώρας για το `SWITCH_DAILY_AT` |
+| `TZ` | `Europe/Athens` (γράφεται από τον wizard στο `.env`· το compose **δεν** ορίζει `TZ`, αλλιώς η μεταβλητή του OS υπερισχύει) | ζώνη ώρας για το `SWITCH_DAILY_AT` |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | — | ειδοποιήσεις. Αν λείπουν, μία προειδοποίηση στο log και καμία αποστολή. |
 | `SWITCH_AI_MODELS`, `SWITCH_AI_ENABLED`, `SWITCH_AI_*_RPM`, κλειδιά providers | όπως σήμερα | AI |
 
@@ -122,7 +122,7 @@
   4. **Πρόγραμμα:** ώρα ημερήσιου ελέγχου (default 09:00), ζώνη ώρας (προσυμπληρωμένη), κάθε πόσες μέρες ανανεώνεται ο κατάλογος (default 7).
   5. **Καταστήματα και login:** τι κάνει το browser profile, ποια σάιτ θέλουν login ή «πέρασμα ελέγχου» (Skroutz, BestPrice, Insomnia, Facebook Marketplace) και ποια δεν δουλεύουν (eBay.de μπλοκάρει αυτοματοποιημένη αναζήτηση, Car.gr μπλοκάρει κάποια IP). Δίνει ακριβείς εντολές για το `--profile-login`, με και χωρίς Docker (§7). Το βήμα είναι προαιρετικό και μπορεί να γίνει αργότερα.
   6. **Σύνοψη:** τι θα γραφτεί (τα κλειδιά κρυμμένα ως `••••abcd`) και κουμπί **Αποθήκευση και έναρξη**. Γράφει το `.env` (0600) και ξαναφορτώνει τις ρυθμίσεις στο ίδιο process (`config.reload()` + `providers.load_ai_runtime_settings()`). Μετά ξεκινά τον κατάλογο (§2) και η σελίδα περνά στην οθόνη προόδου.
-- **API:** `GET /api/setup/state` → `{needed: bool, defaults:{…}}`, `POST /api/setup/telegram/chat-id` `{token}` → `{chat_id|null, message}`, `POST /api/setup/telegram/test` `{token, chat_id}` → `{ok, message}`, `POST /api/setup/ai/test` `{provider, key, base_url?}` → `{ok, message}`, `POST /api/setup/save` `{…όλα}` → `{ok}`. Έλεγχος εισόδου: γνωστά κλειδιά μόνο, χωρίς newline ή `=` σε τιμές, ώρα `HH:MM`, αριθμοί σε όρια. Λάθος → 400 με μήνυμα στα ελληνικά.
+- **API:** `GET /api/setup/state` → `{needed: bool, defaults:{…}}`, `POST /api/setup/telegram/chat-id` `{token}` → `{chat_id|null, message}`, `POST /api/setup/telegram/test` `{token, chat_id}` → `{ok, message}`, `POST /api/setup/ai/test` `{provider, key, base_url?}` → `{ok, message}`, `POST /api/setup/save` `{…όλα}` → `{ok}`. Έλεγχος εισόδου: γνωστά κλειδιά μόνο, τα ονόματα έρχονται μόνο από τη λίστα (χωρίς `=`), οι τιμές χωρίς newline, CR ή NUL και με έλεγχο μορφής ανά είδος (το `=` επιτρέπεται, π.χ. query string σε URL ή padding base64), ώρα `HH:MM`, αριθμοί σε όρια. Λάθος → 400 με μήνυμα στα ελληνικά.
 - Το `.env` γράφεται με σχόλια ανά ενότητα, ίδια μορφή με το `.env.example`.
 
 ### 4. Ημερήσιος έλεγχος (scheduler μέσα στην εφαρμογή)
@@ -204,7 +204,7 @@ Module `switch_cart_hunter/telegram.py`:
   - Non-root χρήστης `app`, `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`.
   - `HEALTHCHECK` στο `GET /api/summary` (ή `/` στο setup).
   - Το entrypoint είναι ο UI server. Τα CLI commands περνούν ως όρισμα, π.χ. `docker compose run --rm app --check-game …`.
-- **`docker-compose.yml`:** service `app` με **και** `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}` **και** `build: .`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `environment: TZ=Europe/Athens`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
+- **`docker-compose.yml`:** service `app` με **και** `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}` **και** `build: .`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
   - **Pull αλλιώς build.** Με την default πολιτική του Compose (`pull_policy: missing`) το `docker compose up` κατεβάζει το image από το registry αν δεν υπάρχει τοπικά. Αν το pull αποτύχει (δεν έχει δημοσιευτεί, είναι private, δεν υπάρχει δίκτυο), το Compose αγνοεί την αποτυχία επειδή η υπηρεσία έχει `build`, και το χτίζει τοπικά. Αυτό επιβεβαιώθηκε στον κώδικα του Compose (`pkg/compose/pull.go`) και θα επιβεβαιωθεί πρακτικά στο Task 7. Το `docker compose up --build` χτίζει πάντα τοπικά, και το `docker compose pull` φέρνει τη νέα έκδοση.
 - **GitHub Container Registry (`ghcr.io`).** Υπάρχει, και είναι δωρεάν για δημόσια packages. Το `.github/workflows/docker.yml` έχει δύο jobs:
   - `test`: `pip install -r requirements.txt pytest`, `playwright install --with-deps chromium`, `pytest -q`.
