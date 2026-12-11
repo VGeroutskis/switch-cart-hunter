@@ -211,7 +211,7 @@
   - `ls -ln` στον φάκελο δεδομένων δείχνει αρχεία με UID 1000.
 
   Σταμάτα και σβήσε το container. **Μην** χρησιμοποιήσεις το `./data` του χρήστη. Σημείωση για Docker Desktop: ο φάκελος πρέπει να είναι σε shared path, π.χ. κάτω από το `$HOME`, όχι στο `/tmp`.
-- [ ] **Step 3b: Pull-αλλιώς-build:** σε προσωρινό φάκελο με αντίγραφο του `docker-compose.yml` και `SWITCH_IMAGE=ghcr.io/does-not-exist-<random>/switch-exclusives:latest`, το `docker compose up -d` πρέπει να **χτίσει** το image αντί να αποτύχει. Το output περιέχει `Building` ή `build`, και το container γίνεται healthy. Μετά `docker compose down`.
+- [ ] **Step 3b: Pull-αλλιώς-build:** σε προσωρινό φάκελο με αντίγραφο του `docker-compose.yml` και `SWITCH_IMAGE=ghcr.io/nosuchowner<random πεζά ψηφία>/switch-exclusives:latest`, δηλαδή **έγκυρο** αλλά ανύπαρκτο όνομα (όχι `<…>` ή κεφαλαία, που είναι διαφορετική αποτυχία), το `docker compose up -d` πρέπει να **χτίσει** το image αντί να αποτύχει. Το output περιέχει `Building` ή `build`, και το container γίνεται healthy. Επιπλέον, το `docker compose config` με το **default** `image` του αρχείου περνά χωρίς σφάλμα. Μετά `docker compose down`.
 - [ ] **Step 3c: Multi-arch build:** `docker buildx build --platform linux/amd64,linux/arm64 .` (χωρίς push) ολοκληρώνεται. Αν δεν υπάρχει QEMU/buildx στο μηχάνημα, γράψε στο report ότι δεν έγινε και γιατί.
 - [ ] **Step 4: Commit** `feat: Docker image (GHCR with local-build fallback) and compose`
 
