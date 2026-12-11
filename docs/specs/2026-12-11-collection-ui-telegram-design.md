@@ -141,7 +141,7 @@
 
 ### 5. Telegram
 
-Module `switch_watch/telegram.py`:
+Module `switch_cart_hunter/telegram.py`:
 
 - `is_configured() -> bool`, `send_message(text) -> bool` (timeout 15 δευτ. Σε αποτυχία τυπώνει το `description`, **ποτέ** το token), `find_chat_id(token) -> str | None` (τελευταίο `message.chat.id` από `getUpdates`).
 - `notify_targets_hit(send=send_message) -> int`: για κάθε παιχνίδι με `status='wanted'` και `target_price` εξετάζει **κάθε** τρέχουσα `store_listings` με `last_status='found'`, καινούργια ή μεταχειρισμένη. «Νέα επιτυχία» είναι μια γραμμή με `price <= target_price` που ικανοποιεί τον κανόνα μη-επανάληψης. **Ένα** μήνυμα ανά παιχνίδι με όλες τις νέες επιτυχίες του από τη φθηνότερη, και καταγραφή ανά (παιχνίδι, κατάστημα). Σε αποτυχία αποστολής δεν καταγράφεται τίποτα. Επιστρέφει πόσα μηνύματα στάλθηκαν.
@@ -213,8 +213,8 @@ Module `switch_watch/telegram.py`:
   - Το πρώτο package στο GitHub είναι private από προεπιλογή. Το README λέει στον κάτοχο του repo να το κάνει **public** μία φορά (Package settings → Change visibility), αλλιώς οι άλλοι δεν μπορούν να κάνουν pull και το compose πέφτει στο build.
   - **Το placeholder πρέπει να είναι έγκυρο όνομα image**, γιατί αλλιώς το Compose αποτυγχάνει στο parse πριν φτάσει στο build: όχι `<…>`, όχι κεφαλαία. Ο χρήστης είναι `VGeroutskis` (από `gh api user`), οπότε το compose γράφει `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}`. Το προτεινόμενο repo είναι `github.com/VGeroutskis/switch-cart-hunter` (δεν υπάρχει ακόμα). Αν όποιος κάνει fork θέλει δικό του image, ορίζει `SWITCH_IMAGE`.
 - **`.dockerignore`:** `data/`, `.env`, `*.db*`, `.git`, `.superpowers`, `tests/fixtures/raw`, `__pycache__`, `images/`.
-- **Login στα σάιτ με Docker:** `docker compose stop`, μετά στο host `pipenv install` και `SWITCH_DATA_DIR=./data pipenv run python -m switch_watch --profile-login`, μετά `docker compose start`. Χρησιμοποιεί τον **ίδιο** φάκελο `./data/profile` που βλέπει το container, και δοκιμάστηκε ότι τα cookies διαβάζονται μέσα στο container. Το login αρνείται να ξεκινήσει όσο η εφαρμογή απαντά στο port της (§4), γιατί το flock δεν συντονίζει host και container. Ο wizard (βήμα 5) και το README δίνουν αυτές τις τρεις εντολές με τη σειρά.
-- **Εκκίνηση:** πάντα `python -m switch_watch [ορίσματα]`. Το παλιό launcher `SwitchExclusiveGames_freellmapi.py` σβήστηκε (11/12/2026, επιλογή του χρήστη). Στο Dockerfile: `ENTRYPOINT ["python", "-m", "switch_watch"]`.
+- **Login στα σάιτ με Docker:** `docker compose stop`, μετά στο host `pipenv install` και `SWITCH_DATA_DIR=./data pipenv run python -m switch_cart_hunter --profile-login`, μετά `docker compose start`. Χρησιμοποιεί τον **ίδιο** φάκελο `./data/profile` που βλέπει το container, και δοκιμάστηκε ότι τα cookies διαβάζονται μέσα στο container. Το login αρνείται να ξεκινήσει όσο η εφαρμογή απαντά στο port της (§4), γιατί το flock δεν συντονίζει host και container. Ο wizard (βήμα 5) και το README δίνουν αυτές τις τρεις εντολές με τη σειρά.
+- **Εκκίνηση:** πάντα `python -m switch_cart_hunter [ορίσματα]`. Το παλιό launcher `SwitchExclusiveGames_freellmapi.py` σβήστηκε (11/12/2026, επιλογή του χρήστη). Στο Dockerfile: `ENTRYPOINT ["python", "-m", "switch_cart_hunter"]`.
 - **UID:** το container τρέχει με UID 1000 από προεπιλογή, ρυθμιζόμενο με `user:` στο compose, ώστε τα αρχεία στο `./data` να ανήκουν στον χρήστη του host.
 
 ### 8. Open source

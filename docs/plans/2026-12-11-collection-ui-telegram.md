@@ -37,7 +37,7 @@
 **Review:** per-task — persisted format (DROP TABLE, νέες διαδρομές δεδομένων)
 
 **Files:**
-- Modify: `switch_watch/config.py`, `switch_watch/state.py`, `switch_watch/db.py`, `switch_watch/ai/providers.py`, `switch_watch/ai/retrieval.py`, `switch_watch/__main__.py`, `switch_watch/watcher.py`, `switch_watch/web/server.py` (μόνο `run_ui_server` χωρίς παραμέτρους scheduler, σβήσιμο `/api/ai-settings` και `/api/auto-watch`), `.gitignore` (`data/`), `Pipfile` (`python_version = "3.12"`)
+- Modify: `switch_cart_hunter/config.py`, `switch_cart_hunter/state.py`, `switch_cart_hunter/db.py`, `switch_cart_hunter/ai/providers.py`, `switch_cart_hunter/ai/retrieval.py`, `switch_cart_hunter/__main__.py`, `switch_cart_hunter/watcher.py`, `switch_cart_hunter/web/server.py` (μόνο `run_ui_server` χωρίς παραμέτρους scheduler, σβήσιμο `/api/ai-settings` και `/api/auto-watch`), `.gitignore` (`data/`), `Pipfile` (`python_version = "3.12"`)
 - Modify: `tests/conftest.py`: το `tmp_db` γίνεται `synthetic_db` (βάση από `init_db` σε `tmp_path` με 10 καταστήματα και N συνθετικά games), και όλα τα tests που χρησιμοποιούσαν `tmp_db` μεταφέρονται σε αυτό
 - Test: `tests/test_config.py`
 
@@ -68,8 +68,8 @@
 ### Task 2: Κλείδωμα, `run_daily`, scheduler μέσα στην εφαρμογή, `--daily`
 
 **Files:**
-- Create: `switch_watch/runlock.py`, `switch_watch/schedule.py`
-- Modify: `switch_watch/watcher.py`, `switch_watch/__main__.py`, `switch_watch/web/server.py` (εκκίνηση scheduler thread στο `run_ui_server`)
+- Create: `switch_cart_hunter/runlock.py`, `switch_cart_hunter/schedule.py`
+- Modify: `switch_cart_hunter/watcher.py`, `switch_cart_hunter/__main__.py`, `switch_cart_hunter/web/server.py` (εκκίνηση scheduler thread στο `run_ui_server`)
 - Test: `tests/test_daily.py`
 
 **Interfaces:**
@@ -94,8 +94,8 @@
 **Review:** per-task — persisted format + secret handling
 
 **Files:**
-- Create: `switch_watch/telegram.py`
-- Modify: `switch_watch/db.py` (πίνακας και index του design §5), `switch_watch/__main__.py` (`--telegram-test`, `notify` στο `--daily` και στον scheduler)
+- Create: `switch_cart_hunter/telegram.py`
+- Modify: `switch_cart_hunter/db.py` (πίνακας και index του design §5), `switch_cart_hunter/__main__.py` (`--telegram-test`, `notify` στο `--daily` και στον scheduler)
 - Test: `tests/test_telegram.py`
 
 **Interfaces:**
@@ -114,8 +114,8 @@
 **Review:** per-task — security (Host allowlist, CSRF, input validation)
 
 **Files:**
-- Modify: `switch_watch/web/server.py`, `switch_watch/web/queries.py`, `switch_watch/watcher.py` (σβήσιμο `run_queue_price_watcher` και ό,τι μένει αχρησιμοποίητο), `switch_watch/ai/evals.py` (σβήσιμο `start_ai_eval_thread`)
-- Delete: `switch_watch/web/render.py`
+- Modify: `switch_cart_hunter/web/server.py`, `switch_cart_hunter/web/queries.py`, `switch_cart_hunter/watcher.py` (σβήσιμο `run_queue_price_watcher` και ό,τι μένει αχρησιμοποίητο), `switch_cart_hunter/ai/evals.py` (σβήσιμο `start_ai_eval_thread`)
+- Delete: `switch_cart_hunter/web/render.py`
 - Test: `tests/test_api.py`. Ενημέρωση των `tests/test_server.py` και `tests/test_images.py`.
 
 **Interfaces:**
@@ -142,8 +142,8 @@
 **Review:** per-task — security + secrets (γράφει `.env`)
 
 **Files:**
-- Create: `switch_watch/setup_wizard.py`, `switch_watch/web/static/setup.html`, `switch_watch/web/static/setup.js` (μοιράζεται το `app.css`)
-- Modify: `switch_watch/web/server.py` (routes `/api/setup/*`)
+- Create: `switch_cart_hunter/setup_wizard.py`, `switch_cart_hunter/web/static/setup.html`, `switch_cart_hunter/web/static/setup.js` (μοιράζεται το `app.css`)
+- Modify: `switch_cart_hunter/web/server.py` (routes `/api/setup/*`)
 - Test: `tests/test_setup.py`
 
 **Interfaces:**
@@ -171,8 +171,8 @@
 ### Task 6: Νέα σελίδα (`index.html`, `app.js`, `app.css`)
 
 **Files:**
-- Create: `switch_watch/web/static/index.html`
-- Modify (ξαναγράφονται): `switch_watch/web/static/app.js`, `switch_watch/web/static/app.css`
+- Create: `switch_cart_hunter/web/static/index.html`
+- Modify (ξαναγράφονται): `switch_cart_hunter/web/static/app.js`, `switch_cart_hunter/web/static/app.css`
 - Test: `tests/test_ui.py`
 
 **Interfaces:**
