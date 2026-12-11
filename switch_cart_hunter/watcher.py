@@ -366,6 +366,7 @@ def run_parallel_price_watcher(
                 print(f"\n[{datetime.now().strftime('%H:%M:%S')}] [Watcher] Δεν βρέθηκαν games ή καταστήματα για έλεγχο.")
                 if update_global_ts:
                     db.set_meta_ts("last_prices_run", time.time())
+                    db.set_meta_ts("last_prices_run_id", int(time.time()))
                 return
 
             tasks = [(g, st) for g in target_games for st in stores]

@@ -105,7 +105,7 @@ class CollectionHandler(BaseHTTPRequestHandler):
             body, mime = img
             self._send(body, mime, extra={"Cache-Control": "max-age=86400"})
         elif path == "/api/setup/state":
-            self._send_json({"needed": True, "defaults": setup_wizard.defaults()})
+            self._send_json({"needed": True, "defaults": setup_wizard.defaults(), "fallback_models": setup_wizard.FALLBACK_MODELS})
         elif path == "/api/summary":
             self._send_json(queries.summary())
         elif path == "/api/games":

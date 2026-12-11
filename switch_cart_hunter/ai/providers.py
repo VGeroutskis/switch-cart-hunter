@@ -71,7 +71,7 @@ def ai_is_enabled() -> bool:
     with AI_CONFIG_LOCK:
         if not AI_RUNTIME.get("enabled"):
             return False
-    if any(_provider_configured(m) or (_model_provider(m) == "freellmapi" and os.getenv("FREELLMAPI_BASE_URL")) for m in ai_model_chain()):
+    if any(_provider_configured(m) for m in ai_model_chain()):
         return True
     if not _NO_KEY_LOGGED:
         _NO_KEY_LOGGED = True

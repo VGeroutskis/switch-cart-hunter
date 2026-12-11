@@ -107,7 +107,8 @@ def summary() -> dict:
     wanted = [g for g in games if g["status"] == "wanted"]
     last = db.get_meta_ts("last_prices_run")
     run_id = int(db.get_meta_ts("last_prices_run_id"))
-    month_start = _now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    # naive first, then astimezone(): the 1st gets its own UTC offset (DST can differ from today)
+    month_start = _now().replace(tzinfo=None, day=1, hour=0, minute=0, second=0, microsecond=0).astimezone()
     with state.DB_LOCK:
         conn = db.get_db_connection()
         try:

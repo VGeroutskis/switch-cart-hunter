@@ -55,6 +55,7 @@ def test_state_needed(base_url):
     assert status == 200 and data["needed"] is True
     assert data["defaults"]["SWITCH_DAILY_AT"] == "09:00"
     assert data["defaults"]["SWITCH_AI_MODELS"] == config.DEFAULT_AI_MODELS
+    assert data["fallback_models"] == setup_wizard.FALLBACK_MODELS and data["fallback_models"]["anthropic"].startswith("anthropic:")
 
 
 @pytest.mark.parametrize("payload", [
@@ -193,6 +194,12 @@ def test_wizard_page_smoke(base_url):
                 page.click("#next")
         assert page.is_visible("#ai-warning")
         page.click("#back"), page.click("#back"), page.click("#back")  # back to step 3 (AI)
+        assert page.is_visible("#key-openai") and not page.is_visible("#key-groq")
+        page.click("summary:has-text('Προαιρετικοί πάροχοι')")
+        assert page.is_visible("#key-groq")
+        page.fill("#key-groq", GROQ_KEY)  # keyed fallback provider alone: chain becomes groq, AI works
+        assert not page.is_visible("#ai-warning-step")
+        page.fill("#key-groq", "")
         page.fill("#key-openai", GROQ_KEY)
         assert page.get_attribute("#key-openai", "type") == "password"
         page.click("#next"), page.click("#next"), page.click("#next")
@@ -246,3 +253,8 @@ def test_save_chain_luna_with_openai_key(base_url):
 def test_save_chain_falls_back_to_keyed_provider(base_url):
     assert call(base_url, "/api/setup/save", {"GROQ_API_KEY": GROQ_KEY, "SWITCH_AI_MODELS": config.DEFAULT_AI_MODELS})[0] == 200
     assert "SWITCH_AI_MODELS=groq:" in config.ENV_PATH.read_text()
+
+
+def test_save_chain_anthropic_only(base_url):
+    assert call(base_url, "/api/setup/save", {"ANTHROPIC_API_KEY": "FAKEANTHROPICKEY0123456789"})[0] == 200
+    assert "SWITCH_AI_MODELS=anthropic:claude-haiku-5-5" in config.ENV_PATH.read_text()

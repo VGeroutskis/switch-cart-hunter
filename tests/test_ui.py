@@ -171,7 +171,7 @@ def test_no_settings_in_ui(small_db, open_page):
     page.click("#list li:has-text('Zelda Test') .open")
     page.wait_for_selector("[role=dialog]")
     text = page.inner_text("body")
-    for word in ("API key", "Auto-Watch", "Ρυθμίσεις"):
+    for word in ("API key", "Auto-Watch", "Ρυθμίσεις", "SWITCH_", "μοντέλ", "κλειδ", "AI status"):
         assert word not in text
     assert errors == []
 

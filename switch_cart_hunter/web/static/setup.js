@@ -11,6 +11,7 @@ const PROVIDERS = [
 ];
 const $ = (id) => document.getElementById(id);
 let step = 1;
+let DEFAULT_MODELS = "", FALLBACKS = {};
 
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
@@ -29,7 +30,8 @@ async function post(path, body) {
 
 function buildAiRows() {
   const box = $("ai-rows");
-  const more = el("details", {}, el("summary", { textContent: "Προαιρετικοί πάροχοι (εφεδρικοί)" }));
+  const more = el("details", {}, el("summary", { textContent: "Προαιρετικοί πάροχοι" }),
+    el("p", { className: "hint", textContent: "Χρησιμοποιούνται μόνο αν τους προσθέσεις στη «Σειρά μοντέλων», π.χ. openai:gpt-6-luna,groq:openai/gpt-oss-120b (πρώτο το κύριο, μετά οι εφεδρικοί)." }));
   for (const [id, env, name, url, note] of PROVIDERS) {
     const input = el("input", { id: "key-" + id, type: "password", autocomplete: "off", spellcheck: false });
     input.dataset.env = env;
@@ -58,11 +60,19 @@ function buildAiRows() {
   box.append(more);
 }
 
+// Same rule as setup_wizard._chain: what the server will write as SWITCH_AI_MODELS.
+function chain() {
+  const key = (p) => (document.querySelector(`#key-${p}`) || {}).value?.trim();
+  const chosen = $("ai-models").value.trim();
+  if ((chosen && chosen !== DEFAULT_MODELS) || key("openai")) return chosen || DEFAULT_MODELS;
+  return Object.entries(FALLBACKS).find(([p]) => key(p))?.[1] || DEFAULT_MODELS;
+}
+
 function values() {
   const v = {
     TELEGRAM_BOT_TOKEN: $("tg-token").value, TELEGRAM_CHAT_ID: $("tg-chat").value,
     SWITCH_DAILY_AT: $("daily-at").value, TZ: $("tz").value, SWITCH_CATALOG_EVERY_DAYS: $("catalog-days").value,
-    SWITCH_AI_MODELS: $("ai-models").value, FREELLMAPI_BASE_URL: $("base-freellmapi").value,
+    SWITCH_AI_MODELS: chain(), FREELLMAPI_BASE_URL: $("base-freellmapi").value,
   };
   for (const input of document.querySelectorAll("#ai-rows input[data-env]")) v[input.dataset.env] = input.value;
   return v;
@@ -71,6 +81,8 @@ function values() {
 const mask = (s) => "••••" + s.trim().slice(-4);
 const SECRET = /KEY|TOKEN/;
 const hasAi = () => [...document.querySelectorAll("#ai-rows input[data-env]")].some((i) => i.value.trim());
+// AI works only if some model in the saved chain has its provider's key.
+const aiOk = () => chain().split(",").some((m) => (document.querySelector(`#key-${m.split(":")[0]}`) || {}).value?.trim());
 const hasTg = () => $("tg-token").value.trim() && $("tg-chat").value.trim();
 
 function refresh() {
@@ -79,9 +91,9 @@ function refresh() {
   $("bar").value = step;
   $("back").hidden = step === 1;
   $("next").hidden = step === 6;
-  $("ai-warning-step").hidden = hasAi();
+  $("ai-warning-step").hidden = aiOk();
   $("tg-warning").hidden = !!hasTg();
-  $("ai-warning").hidden = hasAi();
+  $("ai-warning").hidden = aiOk();
   $("tg-warning-summary").hidden = !!hasTg();
   if (step === 6) {
     const dl = $("summary");
@@ -98,7 +110,8 @@ async function init() {
   buildAiRows();
   const r = await fetch("/api/setup/state");
   if (!r.ok) { location.href = "/"; return; }
-  const { defaults } = await r.json();
+  const { defaults, fallback_models } = await r.json();
+  DEFAULT_MODELS = defaults.SWITCH_AI_MODELS; FALLBACKS = fallback_models;
   $("daily-at").value = defaults.SWITCH_DAILY_AT;
   $("tz").value = defaults.TZ;
   $("catalog-days").value = defaults.SWITCH_CATALOG_EVERY_DAYS;

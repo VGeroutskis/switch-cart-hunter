@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS ai_usage (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_ai_usage_game_run ON ai_usage(game_id, run_id);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_run ON ai_usage(run_id);
 CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage(created_at);
 """
 

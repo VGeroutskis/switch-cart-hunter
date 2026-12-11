@@ -65,7 +65,7 @@ def reload() -> None:
     TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     DEFAULT_AI_MODELS = os.environ.get("SWITCH_AI_MODELS") or _BUILTIN_AI_MODELS
-    # Structured replies stay below common free-tier output-token/minute limits (e.g. Groq 1,000 OTPM).
+    # Structured replies stay below common free-tier output-token/minute limits (e.g. Groq); default 2000.
     AI_MAX_OUTPUT_TOKENS = env_int("SWITCH_AI_MAX_OUTPUT_TOKENS", 2000, 350, 4000)
 
 

@@ -287,6 +287,28 @@ def test_game_detail_ai_costs(call, small_db):
     assert d2["ai_cost_last_usd"] is None and d2["ai_cost_total_usd"] is None
 
 
+def test_ai_month_boundary_uses_the_firsts_own_offset(call, small_db, monkeypatch):
+    from datetime import datetime
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = "Europe/Athens"
+    time.tzset()
+    try:
+        # now is after the March DST change (UTC+3); March 1st was still UTC+2, so the month starts 2027-02-28 22:00 UTC
+        monkeypatch.setattr(queries, "_now", lambda: datetime(2027, 3, 30, 12, 0).astimezone())
+        conn = db.get_db_connection()
+        for ts, cost in (("2027-02-28 22:30:00", 0.5), ("2027-02-28 21:30:00", 7)):
+            conn.execute("INSERT INTO ai_usage (run_id, game_id, store_id, model, input_tokens, output_tokens, cost_usd, created_at) VALUES (1, 1, 1, 'm', 1, 1, ?, ?)", (cost, ts))
+        conn.commit()
+        conn.close()
+        assert call("GET", "/api/summary")[1]["ai_cost_month_usd"] == pytest.approx(0.5)
+    finally:
+        if old is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = old
+        time.tzset()
+
+
 def test_ai_month_boundary_is_local_midnight(call, small_db, monkeypatch):
     from datetime import datetime
     old = os.environ.get("TZ")

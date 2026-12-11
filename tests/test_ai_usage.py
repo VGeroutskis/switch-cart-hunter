@@ -43,8 +43,11 @@ def test_context_restores_previous(synthetic_db):
 
 
 def test_context_is_per_thread(synthetic_db):
+    barrier = threading.Barrier(2, timeout=5)
+
     def work(n):
         with usage.scan_context(n, n, n):
+            barrier.wait()  # both contexts are active at once: a shared context would mix them up
             usage.record(LUNA, RunUsage(input_tokens=n, output_tokens=n))
 
     threads = [threading.Thread(target=work, args=(n,)) for n in (1, 2)]
@@ -119,6 +122,11 @@ def test_provider_records_after_success(synthetic_db, monkeypatch):
         assert providers._run_ai_agent_sync(agent, "{}") == "ok"
     (row,) = _rows()
     assert (row["model"], row["run_id"], row["input_tokens"], row["output_tokens"]) == (LUNA, 3, 100, 50)
+
+
+def test_empty_watchlist_run_sets_run_id(synthetic_db):
+    watcher.run_parallel_price_watcher(game_ids=[999999])
+    assert db.get_meta_ts("last_prices_run_id") > 0
 
 
 def test_cached_only_run_sets_run_id(synthetic_db, monkeypatch):

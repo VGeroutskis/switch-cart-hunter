@@ -48,7 +48,7 @@ def test_truncation_does_not_cool_down(monkeypatch):
 def test_no_keyed_model_disables_ai(monkeypatch):
     for name in providers._AI_PROVIDER_KEYS.values():
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("FREELLMAPI_BASE_URL", raising=False)
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://localhost:3001/v1")  # a base URL alone is not a key
     monkeypatch.delenv("SWITCH_AI_ENABLED", raising=False)
     monkeypatch.setenv("GROQ_API_KEY", "gsk_FAKEKEY0123456789")
     monkeypatch.setitem(providers.AI_RUNTIME, "model", MODEL)
@@ -67,7 +67,7 @@ def test_ai_failure_keeps_last_price(synthetic_db):
     conn.close()
     found = {"title": "Game", "price": 42.0, "url": "https://s/x"}
     watcher.save_store_result(game, store, found, "found")
-    best, status = choose_best([Candidate("Game", "https://s/x", None, 1.0)], lambda c: inspection_from(None, None, None, None))
+    best, status = choose_best([Candidate("Game", "https://s/x", None, 1.0)], lambda c: inspection_from(True, None, None, None))
     assert (best, status) == (None, "error")
     watcher.save_store_result(game, store, None, status)
     conn = get_db_connection()
