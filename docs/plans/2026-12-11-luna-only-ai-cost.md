@@ -121,6 +121,6 @@
 
 ### Task 4 (controller + user): live check
 
-- [ ] **Step 1 (controller, by explicit user instruction 11/12/2026):** in `data/.env`, replace only the `SWITCH_AI_MODELS=` line with `SWITCH_AI_MODELS=openai:gpt-6-luna`. Use a script that keeps every other byte, prints nothing from the file, and makes a 0600 temp backup that it deletes at the end. Then `docker compose restart`. The code never writes to `data/`.
+- [ ] **Step 1 (controller, by explicit user instruction 11/12/2026):** in `data/.env`, replace only the `SWITCH_AI_MODELS=` line with `SWITCH_AI_MODELS=openai:gpt-6-luna`. Use a script that keeps every other byte, prints nothing from the file, and makes a 0600 temp backup that it deletes at the end. Then `docker compose restart`. No code path rewrites an existing `.env` (no migration). The wizard writes `.env` only when it is missing (`setup_wizard.write_env`), and the app writes its DB in `data/` as before.
 - [ ] **Step 2:** `docker compose up -d --build`, wait for healthy, run `docker compose run --rm app --check-game "The Legend of Zelda: Link's Awakening" --check-store Skroutz`, and confirm the log has no `cooldown` lines from truncation.
 - [ ] **Step 3 (controller):** trigger «⚡ Έλεγχος τώρα» on one game, temporarily watched if needed, and restore its status afterwards. Read `/api/summary` (expects a non-null `ai_cost_last_run_usd`) and take desktop and mobile screenshots of the chip and the panel line.
