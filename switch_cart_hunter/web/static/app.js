@@ -1,563 +1,333 @@
+"use strict";
+// No innerHTML anywhere: titles, descriptions and store names come from the web and are untrusted.
+const $ = (id) => document.getElementById(id);
+const eur = new Intl.NumberFormat("el-GR", { style: "currency", currency: "EUR" });
+const when = (iso) => (iso ? new Date(iso).toLocaleString("el-GR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : "—");
+const COND = { New: "νέο", Used: "μεταχ." };
+const COLORS = ["#60a5fa", "#a78bfa", "#f472b6", "#fb923c", "#2dd4bf", "#a3e635", "#f87171", "#94a3b8", "#fbbf24", "#38bdf8"];
+const SVGNS = "http://www.w3.org/2000/svg";
 
-async function openAISettings() {
-  document.getElementById('aiSettingsModal').style.display = 'block';
-  await refreshAIStatus();
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  e.append(...kids);
+  return e;
 }
-function closeAISettings() { document.getElementById('aiSettingsModal').style.display = 'none'; }
-async function refreshAIStatus() {
-  const box = document.getElementById('aiStatusText');
+function s(tag, attrs, text) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text) e.textContent = text;
+  return e;
+}
+function bold(parent, before, value, after = "") {
+  parent.replaceChildren(before, h("b", {}, value), after);
+}
+const store = {
+  get: (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode: setting just is not remembered */ } },
+};
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok && r.status !== 409) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}
+const say = (msg) => { $("notice").textContent = msg || ""; };
+
+let games = [];
+let tab = store.get("tab", "all");
+let sort = store.get("sort", "title");
+let openId = null;
+let opener = null;
+let detail = null;
+let rangeDays = +store.get("range", "90");
+
+const cheapest = (g) => Math.min(g.best_new?.price ?? Infinity, g.best_used?.price ?? Infinity);
+const SORTS = {
+  title: () => 0,
+  price: (a, b) => cheapest(a) - cheapest(b) || 0, // Infinity - Infinity is NaN: `|| 0` keeps title order for unpriced games
+  year: (a, b) => (b.year || 0) - (a.year || 0),
+  score: (a, b) => (b.metascore ?? -1) - (a.metascore ?? -1),
+};
+const TABS = {
+  all: ["Όλα", () => true],
+  missing: ["Λείπουν", (g) => g.status === "none"],
+  wanted: ["Παρακολουθώ", (g) => g.status === "wanted"],
+  owned: ["Τα έχω", (g) => g.status === "owned"],
+};
+
+function priceCell(b, cls, label) {
+  if (!b) return h("div", { class: "price muted" }, "—");
+  return h("div", { class: "price" }, h("b", { class: cls }, eur.format(b.price)), h("br"), h("span", { class: "muted small" }, `${label} · ${b.store}`));
+}
+
+function rowFor(g) {
+  const sub = g.status === "owned" ? h("span", { class: "ok small" }, "✓ το έχεις")
+    : g.below_target ? h("span", { class: "badge" }, "🎯 κάτω από στόχο")
+    : g.target_price != null ? h("span", { class: "muted small" }, `στόχος ${eur.format(g.target_price)}`)
+    : h("span", { class: "muted small" }, [g.year, g.metascore != null && `★ ${g.metascore}`].filter(Boolean).join(" · "));
+  const img = g.image_url ? h("img", { src: g.image_url, alt: g.title, loading: "lazy", decoding: "async" }) : h("div", { class: "noimg", role: "img", "aria-label": g.title });
+  const open = h("button", { type: "button", class: "open", "aria-haspopup": "dialog", onclick: (e) => openPanel(g.id, e.currentTarget) },
+    img, h("div", { class: "info" }, h("b", {}, g.title), sub),
+    priceCell(g.best_new, g.below_target && g.best_new.price <= g.target_price ? "good" : "", "νέο"),
+    priceCell(g.best_used, g.below_target && g.best_used.price <= g.target_price ? "good" : "", "μεταχ."));
+  const watching = g.status === "wanted";
+  const watch = h("button", { type: "button", class: "watch", "aria-pressed": String(watching), title: watching ? "Σταμάτα την παρακολούθηση" : "Παρακολούθηση", "aria-label": `Παρακολούθηση: ${g.title}`, onclick: () => setStatus(g.id, watching ? "none" : "wanted", `li[data-id="${g.id}"] .watch`) }, "👁");
+  return h("li", { "data-id": g.id, class: g.status === "owned" ? "owned" : "" }, open, watch);
+}
+
+function renderList(focusSel) {
+  const q = $("search").value.trim().toLowerCase();
+  const view = games.filter((g) => TABS[tab][1](g) && g.title.toLowerCase().includes(q)).sort(SORTS[sort]);
+  $("list").replaceChildren(...view.map(rowFor));
+  for (const [k, [label, f]] of Object.entries(TABS)) {
+    const b = $(`tab-${k}`);
+    b.textContent = `${label} ${games.filter(f).length}`;
+    b.setAttribute("aria-pressed", String(k === tab));
+  }
+  say(view.length ? "" : "Δεν βρέθηκε κανένα παιχνίδι.");
+  if (focusSel) document.querySelector(focusSel)?.focus();
+}
+
+async function renderSummary() {
+  const m = await api("/api/summary");
+  bold($("bar-owned"), "", `${m.owned}`, ` / ${m.total} · ${m.total ? Math.round((100 * m.owned) / m.total) : 0}%`);
+  $("bar-fill").style.width = `${m.total ? (100 * m.owned) / m.total : 0}%`;
+  bold($("bar-watching"), "👁 Παρακολουθώ ", m.watching);
+  bold($("bar-below"), "🎯 Κάτω από στόχο ", m.below_target);
+  bold($("bar-cost"), "💶 Watchlist ", eur.format(m.watchlist_cost));
+  $("bar-times").textContent = `⏱ τελευταίος ${when(m.last_check)} · επόμενος ${when(m.next_check)}`;
+}
+
+// ---- panel ----
+async function openPanel(id, from) {
+  openId = id;
+  opener = from;
+  document.body.classList.add("panel-open");
   try {
-    const r = await fetch('/api/ai-status'); const d = await r.json();
-    box.textContent = `PydanticAI: ${d.available ? 'installed' : 'NOT installed'} · Providers: ${JSON.stringify(d.provider_health || d.providers || {})} · Models: ${d.model} · Index: ${d.indexed_games || 0} games / ${d.indexed_listings || 0} listings / ${d.embedded_listings || 0} vectors · Last eval: ${d.last_eval || '—'}${d.last_error ? ' · Error: ' + d.last_error : ''}`;
-    if (d.last_eval_summary) document.getElementById('aiEvalOutput').textContent = JSON.stringify(d.last_eval_summary, null, 2);
-    if (d.eval_running) setTimeout(refreshAIStatus, 2500);
-  } catch(e) { box.textContent = 'Αποτυχία ανάγνωσης AI status: ' + e; }
+    detail = await api(`/api/games/${id}`);
+  } catch {
+    say("Δεν φορτώθηκαν τα στοιχεία του παιχνιδιού.");
+    openId = null;
+    document.body.classList.remove("panel-open");
+    return;
+  }
+  if (openId !== id) return;
+  renderPanel();
+  $("panel").hidden = false;
+  $("p-close").focus();
 }
-async function runAIEvals() {
-  const out = document.getElementById('aiEvalOutput'); out.textContent = 'Εκτέλεση regression evals...';
-  const r = await fetch('/api/ai-evals', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}); const d = await r.json();
-  out.textContent = d.message || 'Τα evals ξεκίνησαν. Κάνε refresh σε λίγο για τα αποτελέσματα.';
-  setTimeout(refreshAIStatus, 1500);
-}
-async function rebuildAIIndex() {
-  const r = await fetch('/api/ai-reindex', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}); const d = await r.json();
-  document.getElementById('aiStatusText').textContent = d.message || 'Index rebuild ολοκληρώθηκε.';
-}
-const STORES_MAP = JSON.parse(document.getElementById('stores-map').textContent);
-const gamesGrid = document.getElementById('gamesGrid');
-const tableBody = document.getElementById('tableBody');
-const searchInput = document.getElementById('searchInput');
-const clearSearch = document.getElementById('clearSearch');
-const platformFilter = document.getElementById('platformFilter');
-const cartFilter = document.getElementById('cartFilter');
-const releaseFilter = document.getElementById('releaseFilter');
-const priceStateFilter = document.getElementById('priceStateFilter');
-const metaFilter = document.getElementById('metaFilter');
-const maxPriceFilter = document.getElementById('maxPriceFilter');
-const sortSelect = document.getElementById('sortSelect');
-const tabs = document.querySelectorAll('.tab');
-const cards = Array.from(document.querySelectorAll('.card'));
-const tableRows = Array.from(document.querySelectorAll('.t-row'));
-const selectedIds = new Set();
-const customQueue = new Map();
-let currentFilter = 'all';
-let currentView = 'grid';
-let activeDrawerGameId = null;
-let toastTimer = null;
 
-function showToast(msg) {
-    const el = document.getElementById('toast');
-    el.textContent = msg;
-    el.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+function closePanel() {
+  if (openId === null) return;
+  const id = openId;
+  openId = null;
+  $("panel").hidden = true;
+  document.body.classList.remove("panel-open");
+  const back = document.querySelector(`#list li[data-id="${id}"] .open`) || opener;
+  back?.focus();
 }
-function normStr(s) {
-    return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-}
-function setViewMode(mode) {
-    currentView = mode;
-    document.getElementById('gamesGrid').style.display = mode === 'grid' ? 'grid' : 'none';
-    document.getElementById('tableView').style.display = mode === 'table' ? 'block' : 'none';
-    document.getElementById('btnViewGrid').classList.toggle('active-view', mode === 'grid');
-    document.getElementById('btnViewTable').classList.toggle('active-view', mode === 'table');
-    applyFilters();
-}
-function getSelectedGlobalStoreIds() {
-    return Array.from(document.querySelectorAll('.global-store-cb:checked')).map(cb => parseInt(cb.value, 10));
-}
-function updateGlobalStoreCount() {
-    document.getElementById('globalStoreCount').textContent = getSelectedGlobalStoreIds().length;
-}
-function setGlobalStores(mode) {
-    document.querySelectorAll('.global-store-cb').forEach(cb => {
-        if (mode === 'all') cb.checked = true;
-        else if (mode === 'none') cb.checked = false;
-        else if (mode === 'new') cb.checked = (cb.dataset.cond === 'new');
-        else if (mode === 'used') cb.checked = (cb.dataset.cond === 'used');
-    });
-    updateGlobalStoreCount();
-}
-document.querySelectorAll('.global-store-cb').forEach(cb => cb.addEventListener('change', updateGlobalStoreCount));
 
-function renderQueuePanel() {
-    const panel = document.getElementById('queuePanel');
-    const summary = document.getElementById('queueSummary');
-    const container = document.getElementById('queueItemsContainer');
-    cards.forEach(c => c.classList.remove('in-queue'));
-    if (customQueue.size === 0) {
-        panel.classList.remove('show');
-        container.innerHTML = '';
-        if (currentFilter === 'queued') applyFilters();
-        return;
-    }
-    panel.classList.add('show');
-    let totalChecks = 0;
-    const chips = [];
-    customQueue.forEach((entry, gid) => {
-        const card = document.querySelector(`.card[data-id="${gid}"]`);
-        if (card) card.classList.add('in-queue');
-        const sIds = Array.from(entry.storeIds);
-        totalChecks += sIds.length;
-        const names = sIds.map(id => STORES_MAP[String(id)] || `#${id}`).join(', ');
-        chips.push(`<div class="q-chip"><strong>${entry.title}</strong><span style="color:#c4b5fd;">${names}</span><button type="button" onclick="removeFromQueue(${gid})">✕</button></div>`);
-    });
-    summary.textContent = `Queue: ${customQueue.size} παιχνίδια (${totalChecks} checks)`;
-    container.innerHTML = chips.join('');
-    if (currentFilter === 'queued') applyFilters();
+function renderPanel() {
+  const d = detail;
+  $("p-title").textContent = d.title;
+  $("p-meta").textContent = [d.developer, d.year, d.metascore != null && `★ ${d.metascore}`, d.main_hours != null && `${d.main_hours} ώρες`].filter(Boolean).join(" · ");
+  const img = $("p-img");
+  img.hidden = !d.image_url;
+  img.src = d.image_url || "";
+  img.alt = d.title;
+  $("btn-owned").setAttribute("aria-pressed", String(d.status === "owned"));
+  $("btn-wanted").setAttribute("aria-pressed", String(d.status === "wanted"));
+  const t = $("target");
+  t.value = d.target_price ?? "";
+  t.dataset.sent = t.value;
+  const desc = $("p-desc");
+  desc.textContent = d.summary || "";
+  desc.classList.toggle("clamp", (d.summary || "").length > 220);
+  $("p-more").hidden = (d.summary || "").length <= 220;
+  $("p-more").textContent = "περισσότερα";
+  for (const b of document.querySelectorAll(".range")) b.setAttribute("aria-pressed", String(+b.dataset.days === rangeDays));
+  renderChart();
+  renderPrices();
 }
-function addGameToQueue(gameId) {
-    const card = document.querySelector(`.card[data-id="${gameId}"]`);
-    if (!card) return;
-    let storeIds = Array.from(document.querySelectorAll(`.card-store-cb[data-game-id="${gameId}"]:checked`)).map(cb => parseInt(cb.dataset.storeId, 10));
-    if (!storeIds.length) storeIds = getSelectedGlobalStoreIds();
-    if (!storeIds.length) { showToast('Επίλεξε καταστήματα πρώτα.'); return; }
-    const title = card.dataset.title || `Game #${gameId}`;
-    if (customQueue.has(gameId)) storeIds.forEach(sid => customQueue.get(gameId).storeIds.add(sid));
-    else customQueue.set(gameId, { title, storeIds: new Set(storeIds) });
-    document.querySelectorAll(`.card-store-cb[data-game-id="${gameId}"]:checked`).forEach(cb => cb.checked = false);
-    updateCardStoreSelectionButton(gameId);
-    renderQueuePanel();
-    showToast(`Προστέθηκε στο Queue: ${title}`);
-}
-function removeFromQueue(gameId) { customQueue.delete(gameId); renderQueuePanel(); }
-function clearCustomQueue() { customQueue.clear(); renderQueuePanel(); }
-async function runCustomQueue(forceRefresh = false) {
-    if (!customQueue.size) return;
-    const entries = [], gameIds = [];
-    customQueue.forEach((val, gid) => { entries.push({ game_id: gid, store_ids: Array.from(val.storeIds) }); gameIds.push(gid); });
-    const res = await fetch('/api/scan-queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries, force_refresh: !!forceRefresh }) });
-    const data = await res.json();
-    if (!data.ok) { showToast(data.message); return; }
-    clearCustomQueue();
-    await waitUntilIdleAndRefresh(gameIds);
-}
-function updateSelectionUI() {
-    const count = selectedIds.size;
-    const panel = document.getElementById('bulkPanel');
-    const summary = document.getElementById('bulkSummary');
-    if (count > 0) { panel.classList.add('show'); summary.textContent = `Επιλεγμένα: ${count} παιχνίδια`; }
-    else panel.classList.remove('show');
-}
-async function bulkSetStatus(statusVal) {
-    const ids = Array.from(selectedIds);
-    if (!ids.length) return;
-    await fetch('/api/bulk-update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game_ids: ids, status: statusVal }) });
-    ids.forEach(gid => {
-        document.querySelectorAll(`[data-id="${gid}"]`).forEach(el => {
-            el.dataset.status = statusVal;
-            el.classList.remove('st-owned', 'st-wanted');
-            if (statusVal === 'owned') el.classList.add('st-owned');
-            if (statusVal === 'wanted') el.classList.add('st-wanted');
-            el.querySelectorAll('.seg-btn.own, .t-btn.own').forEach(b => b.classList.toggle('on', statusVal === 'owned'));
-            el.querySelectorAll('.seg-btn.want, .t-btn.want').forEach(b => b.classList.toggle('on', statusVal === 'wanted'));
-        });
-    });
-    await refreshCardsData(ids);
-    showToast(`Ενημερώθηκαν ${ids.length} παιχνίδια`);
-}
-async function bulkSetTarget() {
-    const ids = Array.from(selectedIds);
-    if (!ids.length) return;
-    const raw = document.getElementById('bulkTargetInput').value;
-    const val = raw !== '' ? parseFloat(raw) : null;
-    await fetch('/api/bulk-update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game_ids: ids, target_price: val, has_target: true }) });
-    ids.forEach(gid => {
-        const card = document.querySelector(`.card[data-id="${gid}"]`);
-        if (card) card.querySelector('.inp-target').value = val !== null && !isNaN(val) ? String(val) : '';
-    });
-    await refreshCardsData(ids);
-    showToast(`Ορίστηκε Target € σε ${ids.length} παιχνίδια`);
-}
-function selectAllVisible() {
-    const sourceEls = currentView === 'table' ? tableRows : cards;
-    sourceEls.forEach(el => {
-        if (el.style.display !== 'none') {
-            const gid = parseInt(el.dataset.id, 10);
-            selectedIds.add(gid);
-            syncSelectionForId(gid, true);
-        }
-    });
-    updateSelectionUI();
-}
-function clearSelection() {
-    selectedIds.clear();
-    document.querySelectorAll('.game-select-cb').forEach(cb => cb.checked = false);
-    cards.forEach(c => c.classList.remove('is-selected'));
-    updateSelectionUI();
-    if (currentFilter === 'selected') applyFilters();
-}
-function syncSelectionForId(gid, checked) {
-    document.querySelectorAll(`.game-select-cb[data-id="${gid}"]`).forEach(cb => cb.checked = checked);
-    const card = document.querySelector(`.card[data-id="${gid}"]`);
-    if (card) card.classList.toggle('is-selected', checked);
-}
-function resetFilters() {
-    searchInput.value = '';
-    platformFilter.value = 'all';
-    cartFilter.value = 'all';
-    releaseFilter.value = 'all';
-    priceStateFilter.value = 'all';
-    metaFilter.value = 'all';
-    maxPriceFilter.value = '';
-    sortSelect.value = 'title_asc';
-    currentFilter = 'all';
-    tabs.forEach(b => b.classList.toggle('active', b.dataset.filter === 'all'));
-    applySort();
-    applyFilters();
-}
-function compareItems(a, b) {
-    const mode = sortSelect.value;
-    if (mode === 'price_asc') return parseFloat(a.dataset.minprice) - parseFloat(b.dataset.minprice);
-    if (mode === 'meta_desc') return parseInt(b.dataset.meta, 10) - parseInt(a.dataset.meta, 10);
-    if (mode === 'date_desc') {
-        const da = a.dataset.reldate === 'TBA' ? '0000-00-00' : a.dataset.reldate;
-        const db = b.dataset.reldate === 'TBA' ? '0000-00-00' : b.dataset.reldate;
-        return db.localeCompare(da);
-    }
-    if (mode === 'msrp_asc') return parseFloat(a.dataset.msrp) - parseFloat(b.dataset.msrp);
-    return (a.dataset.title || '').localeCompare(b.dataset.title || '');
-}
-function applySort() {
-    [...cards].sort(compareItems).forEach(c => gamesGrid.appendChild(c));
-    [...tableRows].sort(compareItems).forEach(r => tableBody.appendChild(r));
-}
-function matchesCurrentFilters(el) {
-    const gid = parseInt(el.dataset.id, 10);
-    const q = normStr(searchInput.value.trim());
-    const plat = platformFilter.value;
-    const cart = cartFilter.value;
-    const rel = releaseFilter.value;
-    const pState = priceStateFilter.value;
-    const minMeta = metaFilter.value === 'all' ? -1 : parseInt(metaFilter.value, 10);
-    const maxPrice = maxPriceFilter.value !== '' ? parseFloat(maxPriceFilter.value) : null;
-    const cStatus = el.dataset.status;
-    const cPlat = el.dataset.platform;
-    const cCart = el.dataset.cart;
-    const cRel = el.dataset.release;
-    const cDeal = el.dataset.deal === '1';
-    const cDrop = el.dataset.drop === '1';
-    const cFresh = el.dataset.fresh === '1';
-    const cMeta = parseInt(el.dataset.meta, 10);
-    const cMinPrice = parseFloat(el.dataset.minprice);
-    const cHasPrice = el.dataset.hasprice === '1';
-    const cHasNew = el.dataset.hasnew === '1';
-    const cHasUsed = el.dataset.hasused === '1';
-    const cText = normStr(el.dataset.search);
 
-    let matchStatus = true;
-    if (currentFilter === 'owned') matchStatus = (cStatus === 'owned');
-    else if (currentFilter === 'wanted') matchStatus = (cStatus === 'wanted');
-    else if (currentFilter === 'missing') matchStatus = (cStatus !== 'owned');
-    else if (currentFilter === 'deals') matchStatus = cDeal;
-    else if (currentFilter === 'drops') matchStatus = cDrop;
-    else if (currentFilter === 'fresh') matchStatus = cFresh;
-    else if (currentFilter === 'queued') matchStatus = customQueue.has(gid);
-    else if (currentFilter === 'selected') matchStatus = selectedIds.has(gid);
+function renderPrices() {
+  const d = detail;
+  const box = $("price-table");
+  if (!d.listings.length) {
+    box.replaceChildren(h("p", { class: "muted" }, "Καμία τιμή αυτή τη στιγμή."));
+    return;
+  }
+  box.replaceChildren(...d.listings.map((l) => {
+    const safe = /^https?:\/\//i.test(l.url || "");
+    return h("div", { class: "price-row" },
+      h("span", {}, l.store, " ", h("span", { class: "muted" }, COND[l.condition] || l.condition)),
+      h("b", { class: "price" }, eur.format(l.price)),
+      safe ? h("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Άνοιγμα ${l.store}` }, "↗") : h("span"));
+  }));
+}
 
-    const matchPlat = (plat === 'all') || (cPlat === plat) || (plat === 'sw2' && cPlat === 'sw2e');
-    const matchCart = (cart === 'all') || (cCart === cart);
-    const matchRel = (rel === 'all') || (cRel === rel);
-    let matchPriceState = true;
-    if (pState === 'any_price') matchPriceState = cHasPrice;
-    else if (pState === 'has_new') matchPriceState = cHasNew;
-    else if (pState === 'has_used') matchPriceState = cHasUsed;
-    else if (pState === 'no_price') matchPriceState = !cHasPrice;
+function renderChart() {
+  const d = detail, box = $("chart"), legend = $("legend");
+  const now = Date.now(), from = rangeDays ? now - rangeDays * 864e5 : null;
+  const groups = new Map();
+  for (const r of d.history) {
+    const key = `${r.store}|${r.condition}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ t: Date.parse(`${r.recorded_at.replace(" ", "T")}Z`), p: r.price });
+  }
+  const series = [];
+  for (const [key, all] of groups) {
+    let pts = all;
+    if (from !== null) {
+      const before = all.filter((x) => x.t < from);
+      pts = all.filter((x) => x.t >= from);
+      if (before.length) pts.unshift({ t: from, p: before[before.length - 1].p }); // the price in force when the window opens
+    }
+    if (!pts.length) continue;
+    pts = [...pts, { t: now, p: pts[pts.length - 1].p }]; // prices hold until the next check
+    series.push({ key, store: key.split("|")[0], cond: key.split("|")[1], pts });
+  }
+  if (!series.length) {
+    box.replaceChildren(h("p", { class: "muted" }, "Δεν υπάρχει ιστορικό ακόμα"));
+    legend.replaceChildren();
+    return;
+  }
+  const W = 420, H = 150, L = 44, R = 8, T = 10, B = 18;
+  const first = Math.min(...series.map((x) => x.pts[0].t));
+  const span = Math.max(now - (from === null ? first : Math.max(from, first)), 864e5); // no empty stretch before the first price
+  const t0 = now - span;
+  const target = d.target_price;
+  const vals = series.flatMap((x) => x.pts.map((q) => q.p)).concat(target != null ? [target] : []);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.1;
+  lo = Math.max(0, lo - pad); hi += pad;
+  const X = (t) => L + ((t - t0) / span) * (W - L - R);
+  const Y = (p) => T + (1 - (p - lo) / (hi - lo)) * (H - T - B);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Γράφημα εξέλιξης τιμής" });
+  svg.append(s("text", { x: L - 4, y: Y(hi) + 8, "text-anchor": "end", class: "axis" }, Math.round(hi)), s("text", { x: L - 4, y: Y(lo), "text-anchor": "end", class: "axis" }, Math.round(lo)));
+  svg.append(s("text", { x: L, y: H - 4, class: "axis" }, new Date(t0).toLocaleDateString("el-GR")), s("text", { x: W - R, y: H - 4, "text-anchor": "end", class: "axis" }, new Date(now).toLocaleDateString("el-GR")));
+  if (target != null) {
+    svg.append(s("line", { x1: L, x2: W - R, y1: Y(target), y2: Y(target), class: "target-line" }), s("text", { x: L + 4, y: Y(target) - 3, class: "target-text" }, `στόχος ${target} €`));
+  }
+  legend.replaceChildren();
+  series.forEach((x, i) => {
+    const color = COLORS[i % COLORS.length];
+    const pts = [];
+    x.pts.forEach((q, j) => { if (j) pts.push(`${X(q.t)},${Y(x.pts[j - 1].p)}`); pts.push(`${X(q.t)},${Y(q.p)}`); });
+    const line = s("polyline", { points: pts.join(" "), fill: "none", stroke: color, "stroke-width": 2 });
+    if (x.cond === "Used") line.setAttribute("stroke-dasharray", "5 3");
+    svg.append(line);
+    for (const q of x.pts.slice(0, -1)) svg.append(s("circle", { cx: X(q.t), cy: Y(q.p), r: 2.5, fill: color }));
+    legend.append(h("span", {}, h("b", { style: `color:${color}` }, x.cond === "Used" ? "╍ " : "━ "), `${x.store} ${COND[x.cond] || ""}`));
+  });
+  if (d.lowest_ever != null) legend.append(h("span", { class: "lowest" }, "χαμηλότερη ποτέ ", h("b", { class: "good" }, eur.format(d.lowest_ever))));
+  box.replaceChildren(svg);
+}
 
-    const matchMeta = (minMeta === -1) || (cMeta >= minMeta);
-    const matchMaxPrice = (maxPrice === null || isNaN(maxPrice)) || (cHasPrice && cMinPrice <= maxPrice);
-    const matchText = !q || cText.includes(q);
-    return matchStatus && matchPlat && matchCart && matchRel && matchPriceState && matchMeta && matchMaxPrice && matchText;
+async function save(id, body, focusSel) {
+  try {
+    const d = await api(`/api/games/${id}`, body);
+    const i = games.findIndex((g) => g.id === id);
+    games[i] = d;
+    if (openId === id) { detail = d; renderPanel(); }
+    renderList(focusSel);
+    renderSummary();
+  } catch {
+    say("Η αποθήκευση απέτυχε.");
+  }
 }
-function applyFilters() {
-    let visibleCount = 0;
-    cards.forEach(card => {
-        const show = matchesCurrentFilters(card);
-        card.style.display = show ? 'flex' : 'none';
-        if (currentView === 'grid' && show) visibleCount++;
-    });
-    tableRows.forEach(row => {
-        const show = matchesCurrentFilters(row);
-        row.style.display = show ? 'table-row' : 'none';
-        if (currentView === 'table' && show) visibleCount++;
-    });
-    document.getElementById('st-visible').textContent = visibleCount;
-    const emptyState = document.getElementById('emptyState');
-    if (emptyState) emptyState.hidden = visibleCount !== 0;
+const setStatus = (id, status, focusSel) => save(id, { status }, focusSel);
+function saveTarget() {
+  const t = $("target");
+  if (t.value === t.dataset.sent) return;
+  t.dataset.sent = t.value;
+  save(detail.id, { target_price: t.value === "" ? null : Number(t.value) });
 }
-function updateStats() {
-    const total = cards.length;
-    const owned = cards.filter(c => c.dataset.status === 'owned').length;
-    const wanted = cards.filter(c => c.dataset.status === 'wanted').length;
-    const deals = cards.filter(c => c.dataset.deal === '1').length;
-    const drops = cards.filter(c => c.dataset.drop === '1').length;
-    document.getElementById('st-owned').textContent = owned;
-    document.getElementById('st-wanted').textContent = wanted;
-    document.getElementById('st-deals').textContent = deals;
-    document.getElementById('st-drops').textContent = drops;
-    document.getElementById('st-pct').textContent = total ? ((owned / total) * 100).toFixed(1) + '%' : '0%';
+
+// ---- checks and first-run catalog ----
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function pollCheck() {
+  const btn = $("check");
+  let c = await api("/api/check");
+  if (!c.running) return;
+  btn.disabled = true;
+  while (c.running) {
+    btn.textContent = c.total ? `⚡ Έλεγχος ${c.completed}/${c.total}` : "⚡ Έλεγχος…";
+    await sleep(2000);
+    c = await api("/api/check");
+  }
+  btn.disabled = false;
+  btn.textContent = "⚡ Έλεγχος τώρα";
+  await load();
 }
-function updateCardStoreSelectionButton(gameId) {
-    const checked = document.querySelectorAll(`.card-store-cb[data-game-id="${gameId}"]:checked`);
-    const card = document.querySelector(`.card[data-id="${gameId}"]`);
-    if (card) {
-        const cntSpan = card.querySelector('.sel-st-cnt');
-        if (cntSpan) cntSpan.textContent = checked.length;
-    }
-    const btn = document.getElementById(`card-scan-btn-${gameId}`);
-    if (!btn) return;
-    if (checked.length > 0) { btn.style.display = 'inline-block'; btn.textContent = `↻ Τώρα (${checked.length})`; }
-    else btn.style.display = 'none';
+async function startCheck() {
+  $("check").disabled = true;
+  try {
+    const r = await api("/api/check", {});
+    if (r.ok === false) say(r.message);
+    await pollCheck();
+  } catch {
+    say("Δεν ξεκίνησε ο έλεγχος.");
+    $("check").disabled = false;
+  }
 }
-async function refreshCardsData(gameIds) {
-    if (!gameIds || !gameIds.length) return;
-    const res = await fetch('/api/games-data', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game_ids: gameIds }) });
-    const payload = await res.json();
-    if (!payload.ok) return;
-    payload.games.forEach(g => {
-        document.querySelectorAll(`[data-id="${g.id}"]`).forEach(el => {
-            el.dataset.deal = g.has_deal ? '1' : '0';
-            el.dataset.drop = g.has_price_drop ? '1' : '0';
-            el.dataset.fresh = g.has_fresh_cache ? '1' : '0';
-            el.dataset.minprice = g.min_price !== null ? g.min_price : 999999;
-            el.dataset.hasprice = g.min_price !== null ? '1' : '0';
-            el.dataset.hasnew = g.has_new ? '1' : '0';
-            el.dataset.hasused = g.has_used ? '1' : '0';
-            const dealSlot = el.querySelector('.deal-slot');
-            if (dealSlot) {
-                let badges = '';
-                if (g.has_deal) badges += '<span class="deal-badge">DEAL</span>';
-                if (g.has_price_drop && !g.has_deal) badges += '<span class="drop-pill">DROP</span>';
-                dealSlot.innerHTML = badges;
-            }
-        });
-        const sumWrap = document.getElementById(`summary-${g.id}`);
-        if (sumWrap && g.summary_html) sumWrap.innerHTML = g.summary_html;
-        const storeList = document.getElementById(`stores-${g.id}`);
-        if (storeList && g.stores_html) storeList.innerHTML = g.stores_html;
-        const tNew = document.getElementById(`t-new-${g.id}`);
-        if (tNew) tNew.textContent = g.best_new_text || '—';
-        const tUsed = document.getElementById(`t-used-${g.id}`);
-        if (tUsed) tUsed.textContent = g.best_used_text || '—';
-        updateCardStoreSelectionButton(g.id);
-    });
-    updateStats();
-    applySort();
-    applyFilters();
-    if (activeDrawerGameId && gameIds.includes(activeDrawerGameId)) await openDetailDrawer(activeDrawerGameId, true);
+
+async function catalogScreen() {
+  $("top").hidden = $("main").hidden = true;
+  $("catalog").hidden = false;
+  for (;;) {
+    const [c, m] = await Promise.all([api("/api/check"), api("/api/summary")]);
+    if (m.catalog_ready) break;
+    $("catalog-progress").textContent = c.task === "catalog" && c.total
+      ? `${c.completed}/${c.total}${c.eta_seconds ? ` · περίπου ${Math.max(1, Math.round(c.eta_seconds / 60))} λεπτά ακόμα` : ""}`
+      : c.running ? "Προετοιμασία…" : "Ο κατάλογος δεν έχει κατέβει ακόμα. Θα ξαναδοκιμάσει στην επόμενη εκκίνηση.";
+    await sleep(2000);
+  }
+  $("catalog").hidden = true;
+  $("top").hidden = $("main").hidden = false;
 }
-async function persistCard(card) {
-    const id = parseInt(card.dataset.id, 10);
-    const status = card.dataset.status;
-    const targetRaw = card.querySelector('.inp-target').value;
-    const target_price = targetRaw !== '' ? parseFloat(targetRaw) : null;
-    const notes = card.querySelector('.inp-notes').value;
-    await fetch('/api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game_id: id, status, target_price, notes }) });
-    await refreshCardsData([id]);
+
+async function load() {
+  games = await api("/api/games");
+  renderList();
+  await renderSummary();
 }
-async function quickToggleStatus(gameId, statusName) {
-    const card = document.querySelector(`.card[data-id="${gameId}"]`);
-    if (!card) return;
-    const nextStatus = card.dataset.status === statusName ? 'none' : statusName;
-    card.dataset.status = nextStatus;
-    document.querySelectorAll(`[data-id="${gameId}"]`).forEach(el => {
-        el.dataset.status = nextStatus;
-        el.classList.remove('st-owned', 'st-wanted');
-        if (nextStatus === 'owned') el.classList.add('st-owned');
-        if (nextStatus === 'wanted') el.classList.add('st-wanted');
-        el.querySelectorAll('.seg-btn.own, .t-btn.own').forEach(b => b.classList.toggle('on', nextStatus === 'owned'));
-        el.querySelectorAll('.seg-btn.want, .t-btn.want').forEach(b => b.classList.toggle('on', nextStatus === 'wanted'));
-    });
-    await persistCard(card);
+
+async function boot() {
+  try {
+    if (!(await api("/api/summary")).catalog_ready) await catalogScreen();
+    await load();
+    pollCheck();
+  } catch {
+    say("Δεν φορτώθηκε η συλλογή. Ξαναδοκίμασε σε λίγο.");
+  }
 }
-function renderPriceChartSvg(historyItems) {
-    const pts = [...historyItems].reverse().filter(h => typeof h.price_eur === 'number' && h.price_eur > 0);
-    if (pts.length < 2) return '<div style="font-size:0.78rem;color:var(--muted);">Απαιτούνται τουλάχιστον 2 καταγραφές τιμής για διάγραμμα.</div>';
-    const w = 600, h = 145, pad = 22;
-    const prices = pts.map(p => p.price_eur);
-    const minP = Math.min(...prices), maxP = Math.max(...prices);
-    const span = Math.max(1, maxP - minP);
-    const coords = pts.map((p, idx) => {
-        const x = pad + (idx / (pts.length - 1)) * (w - pad * 2);
-        const y = h - pad - ((p.price_eur - minP) / span) * (h - pad * 2);
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-    });
-    return `<div style="display:flex;justify-content:space-between;font-size:0.72rem;color:var(--muted);margin-bottom:6px;"><span>Min: <strong style="color:#86efac;">${minP.toFixed(2)}€</strong></span><span>Max: <strong style="color:#93c5fd;">${maxP.toFixed(2)}€</strong></span></div><svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;"><polyline fill="none" stroke="#4f7cff" stroke-width="2.5" points="${coords.join(' ')}" /></svg>`;
-}
-async function openDetailDrawer(gameId, silent = false) {
-    activeDrawerGameId = gameId;
-    const res = await fetch(`/api/history?game_id=${gameId}`);
-    const data = await res.json();
-    if (!data.ok || !data.game) { if (!silent) showToast('Δεν βρέθηκαν λεπτομέρειες.'); return; }
-    const g = data.game;
-    document.getElementById('drawerTitle').textContent = g.title;
-    document.getElementById('drawerSub').textContent = `${g.developer || 'Unknown'} · ${g.platforms || 'Switch 1'} · ${g.release_date || 'TBA'}`;
-    document.getElementById('drawerForceBtn').onclick = () => scanSingleGame(gameId, true);
-    const specPairs = [
-        ['Metascore', g.metascore ?? '—'],
-        ['MSRP', g.msrp_amount ? `${Number(g.msrp_amount).toFixed(2)}€` : '—'],
-        ['Target', g.target_price ? `${Number(g.target_price).toFixed(2)}€` : '—'],
-        ['Cart / Code', `${g.cart_type || '—'} (${g.cart_code || '—'})`],
-        ['Main Story', g.playtime_main_hours ? `${g.playtime_main_hours}h` : '—'],
-        ['Players', g.local_players || '—'],
-    ];
-    document.getElementById('drawerSpecs').innerHTML = specPairs.map(([k, v]) => `<div class="spec-item"><span>${k}</span><strong>${v}</strong></div>`).join('');
-    if (g.summary) { document.getElementById('drawerSummaryWrap').style.display = 'block'; document.getElementById('drawerSummary').textContent = g.summary; }
-    else document.getElementById('drawerSummaryWrap').style.display = 'none';
-    const activeListings = (data.listings || []).filter(l => Number(l.price_eur) > 0);
-    if (!activeListings.length) document.getElementById('drawerListings').innerHTML = '<div style="font-size:0.78rem;color:var(--muted);">Δεν υπάρχουν ενεργές καταχωρήσεις τιμών.</div>';
-    else {
-        const lRows = activeListings.map(l => `<tr><td><strong>${l.store_name}</strong> (${l.condition_type})</td><td style="max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${l.listing_title || ''}">${l.listing_title || '—'}</td><td><strong style="color:#86efac;">${Number(l.price_eur).toFixed(2)}€</strong></td><td>${l.listing_url ? `<a href="${l.listing_url}" target="_blank" rel="noopener">Άνοιγμα</a>` : '—'}</td></tr>`).join('');
-        document.getElementById('drawerListings').innerHTML = `<table class="hist-table"><thead><tr><th>Κατάστημα</th><th>Αγγελία</th><th>Τιμή</th><th>Link</th></tr></thead><tbody>${lRows}</tbody></table>`;
-    }
-    document.getElementById('drawerChart').innerHTML = renderPriceChartSvg(data.history || []);
-    if (!data.history || !data.history.length) document.getElementById('drawerHistoryTable').innerHTML = '<div style="font-size:0.78rem;color:var(--muted);">Δεν υπάρχουν ιστορικές καταγραφές τιμής.</div>';
-    else {
-        const hRows = data.history.map(h => `<tr><td>${h.recorded_at || ''}</td><td>${h.store_name} (${h.condition_type})</td><td><strong>${Number(h.price_eur).toFixed(2)}€</strong></td><td>${h.listing_url ? `<a href="${h.listing_url}" target="_blank" rel="noopener">Αγγελία</a>` : '—'}</td></tr>`).join('');
-        document.getElementById('drawerHistoryTable').innerHTML = `<table class="hist-table"><thead><tr><th>Ημερομηνία</th><th>Κατάστημα</th><th>Τιμή</th><th>Πηγή</th></tr></thead><tbody>${hRows}</tbody></table>`;
-    }
-    document.getElementById('detailDrawer').classList.add('open');
-}
-function closeDetailDrawer() { activeDrawerGameId = null; document.getElementById('detailDrawer').classList.remove('open'); }
-async function triggerCatalog() {
-    const res = await fetch('/api/trigger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: 'catalog' }) });
-    const data = await res.json();
-    showToast(data.message || 'Εκκίνηση');
-}
-async function scanSingleGame(gameId, forceRefresh = false) {
-    const storeIds = getSelectedGlobalStoreIds();
-    if (!storeIds.length) { showToast('Επίλεξε καταστήματα πρώτα.'); return; }
-    const res = await fetch('/api/scan-batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'custom', game_ids: [gameId], store_ids: storeIds, force_refresh: !!forceRefresh }) });
-    const data = await res.json();
-    if (!data.ok) { showToast(data.message); return; }
-    await waitUntilIdleAndRefresh([gameId]);
-}
-async function scanGames(scope, forceRefresh = false) {
-    const storeIds = getSelectedGlobalStoreIds();
-    if (!storeIds.length) { showToast('Επίλεξε καταστήματα πρώτα.'); return; }
-    let gameIds = [];
-    if (scope === 'selected') { gameIds = Array.from(selectedIds); if (!gameIds.length) return; }
-    else if (scope === 'wanted') { gameIds = cards.filter(c => c.dataset.status === 'wanted').map(c => parseInt(c.dataset.id, 10)); if (!gameIds.length) { showToast('Η Watchlist είναι άδεια.'); return; } }
-    else if (scope === 'all') {
-        const label = forceRefresh ? 'FORCE έλεγχος χωρίς cache' : 'έλεγχος (με cache)';
-        if (!confirm(`Να ξεκινήσει ${label} για ${cards.length} games σε ${storeIds.length} καταστήματα;`)) return;
-        gameIds = cards.map(c => parseInt(c.dataset.id, 10));
-    }
-    const res = await fetch('/api/scan-batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope, game_ids: gameIds, store_ids: storeIds, force_refresh: !!forceRefresh }) });
-    const data = await res.json();
-    if (!data.ok) { showToast(data.message); return; }
-    await waitUntilIdleAndRefresh(gameIds);
-}
-async function waitUntilIdleAndRefresh(gameIds) {
-    while (true) {
-        await new Promise(r => setTimeout(r, 1200));
-        const stRes = await fetch('/api/status');
-        const st = await stRes.json();
-        updateProgressUI(st);
-        if (!st.prices_running) { await refreshCardsData(gameIds); showToast('Ο έλεγχος ολοκληρώθηκε.'); break; }
-    }
-}
-function updateProgressUI(st) {
-    const panel = document.getElementById('progressPanel');
-    const lbl = document.getElementById('progressLabel');
-    const eta = document.getElementById('progressEta');
-    const fill = document.getElementById('progressFill');
-    const isRunning = (st.prices_running || st.catalog_running) && st.progress_total > 0;
-    if (!isRunning) { panel.classList.remove('show'); fill.style.width = '0%'; return; }
-    panel.classList.add('show');
-    const comp = st.progress_completed, tot = st.progress_total;
-    const pct = Math.min(100, Math.round((comp / tot) * 100));
-    lbl.textContent = `${st.active_task} · ${comp}/${tot} (${pct}%)`;
-    fill.style.width = `${pct}%`;
-    eta.textContent = (comp > 0 && st.eta_text) ? `ETA ${st.eta_text}` : '';
-}
-document.addEventListener('change', e => { const cb = e.target.closest('.card-store-cb'); if (cb) updateCardStoreSelectionButton(parseInt(cb.dataset.gameId, 10)); });
-document.addEventListener('click', async e => {
-    const qBtn = e.target.closest('.btn-add-queue');
-    if (qBtn) { addGameToQueue(parseInt(qBtn.dataset.gameId, 10)); return; }
-    const sBtn = e.target.closest('.btn-store-scan, .btn-store-force');
-    if (sBtn) {
-        const gid = parseInt(sBtn.dataset.gameId, 10), sid = parseInt(sBtn.dataset.storeId, 10);
-        const forceRefresh = sBtn.classList.contains('btn-store-force');
-        sBtn.classList.add('spinning');
-        try {
-            const res = await fetch('/api/scan-batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'custom', game_ids: [gid], store_ids: [sid], force_refresh: forceRefresh }) });
-            const data = await res.json();
-            if (!data.ok) { showToast(data.message); sBtn.classList.remove('spinning'); return; }
-            await waitUntilIdleAndRefresh([gid]);
-        } catch (err) { sBtn.classList.remove('spinning'); }
-        return;
-    }
-    const mBtn = e.target.closest('.btn-card-selected-stores');
-    if (mBtn) {
-        const gid = parseInt(mBtn.dataset.gameId, 10);
-        const storeIds = Array.from(document.querySelectorAll(`.card-store-cb[data-game-id="${gid}"]:checked`)).map(cb => parseInt(cb.dataset.storeId, 10));
-        if (!storeIds.length) return;
-        mBtn.disabled = true;
-        try {
-            const res = await fetch('/api/scan-batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'custom', game_ids: [gid], store_ids: storeIds, force_refresh: false }) });
-            const data = await res.json();
-            if (!data.ok) { showToast(data.message); return; }
-            await waitUntilIdleAndRefresh([gid]);
-        } finally { mBtn.disabled = false; updateCardStoreSelectionButton(gid); }
-    }
+
+// ---- wiring ----
+$("sort").value = sort in SORTS ? sort : "title";
+if (!(tab in TABS)) tab = "all";
+$("search").addEventListener("input", () => renderList());
+$("sort").addEventListener("change", (e) => { sort = e.target.value; store.set("sort", sort); renderList(); });
+for (const b of document.querySelectorAll(".tab")) b.addEventListener("click", () => { tab = b.dataset.tab; store.set("tab", tab); renderList(); });
+for (const b of document.querySelectorAll(".range")) b.addEventListener("click", () => { rangeDays = +b.dataset.days; store.set("range", rangeDays); for (const o of document.querySelectorAll(".range")) o.setAttribute("aria-pressed", String(o === b)); renderChart(); });
+$("check").addEventListener("click", startCheck);
+$("p-close").addEventListener("click", closePanel);
+$("btn-owned").addEventListener("click", () => save(detail.id, { status: detail.status === "owned" ? "none" : "owned" }));
+$("btn-wanted").addEventListener("click", () => save(detail.id, { status: detail.status === "wanted" ? "none" : "wanted" }));
+$("target").addEventListener("change", saveTarget);
+$("target").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveTarget(); } });
+$("p-more").addEventListener("click", () => { const open = $("p-desc").classList.toggle("clamp"); $("p-more").textContent = open ? "περισσότερα" : "λιγότερα"; });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closePanel();
+  const btn = document.activeElement;
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && btn?.classList.contains("open")) {
+    const next = btn.closest("li")[e.key === "ArrowDown" ? "nextElementSibling" : "previousElementSibling"];
+    if (next) { e.preventDefault(); next.querySelector(".open").focus(); }
+  }
 });
-setInterval(async () => {
-    try {
-        const res = await fetch('/api/status');
-        const st = await res.json();
-        document.getElementById('syncStatus').textContent = `Cat ${st.last_catalog_run} · Prc ${st.last_prices_run}`;
-        updateProgressUI(st);
-    } catch (e) {}
-}, 1500);
-tabs.forEach(btn => { btn.addEventListener('click', () => { tabs.forEach(b => b.classList.remove('active')); btn.classList.add('active'); currentFilter = btn.dataset.filter; applyFilters(); }); });
-searchInput.addEventListener('input', applyFilters);
-clearSearch.addEventListener('click', () => { searchInput.value = ''; applyFilters(); searchInput.focus(); });
-platformFilter.addEventListener('change', applyFilters);
-cartFilter.addEventListener('change', applyFilters);
-releaseFilter.addEventListener('change', applyFilters);
-priceStateFilter.addEventListener('change', applyFilters);
-metaFilter.addEventListener('change', applyFilters);
-maxPriceFilter.addEventListener('input', applyFilters);
-sortSelect.addEventListener('change', () => { applySort(); applyFilters(); });
-document.addEventListener('keydown', e => {
-    if (e.key === '/' && document.activeElement !== searchInput) { e.preventDefault(); searchInput.focus(); }
-    if (e.key === 'Escape') closeDetailDrawer();
-});
-document.querySelectorAll('.game-select-cb').forEach(cb => {
-    cb.addEventListener('change', () => {
-        const gid = parseInt(cb.dataset.id, 10);
-        if (cb.checked) selectedIds.add(gid); else selectedIds.delete(gid);
-        syncSelectionForId(gid, cb.checked);
-        updateSelectionUI();
-        if (currentFilter === 'selected') applyFilters();
-    });
-});
-cards.forEach(card => {
-    const btnOwn = card.querySelector('.own');
-    const btnWant = card.querySelector('.want');
-    const inpTarget = card.querySelector('.inp-target');
-    const inpNotes = card.querySelector('.inp-notes');
-    function setStatus(newStatus) {
-        const finalStatus = (card.dataset.status === newStatus) ? 'none' : newStatus;
-        const gid = parseInt(card.dataset.id, 10);
-        card.dataset.status = finalStatus;
-        card.classList.remove('st-owned', 'st-wanted');
-        btnOwn.classList.remove('on'); btnWant.classList.remove('on');
-        if (finalStatus === 'owned') { card.classList.add('st-owned'); btnOwn.classList.add('on'); }
-        else if (finalStatus === 'wanted') { card.classList.add('st-wanted'); btnWant.classList.add('on'); }
-        document.querySelectorAll(`.t-row[data-id="${gid}"]`).forEach(r => {
-            r.dataset.status = finalStatus;
-            r.classList.remove('st-owned', 'st-wanted');
-            if (finalStatus === 'owned') r.classList.add('st-owned');
-            if (finalStatus === 'wanted') r.classList.add('st-wanted');
-            r.querySelectorAll('.t-btn.own').forEach(b => b.classList.toggle('on', finalStatus === 'owned'));
-            r.querySelectorAll('.t-btn.want').forEach(b => b.classList.toggle('on', finalStatus === 'wanted'));
-        });
-        persistCard(card);
-    }
-    btnOwn.addEventListener('click', () => setStatus('owned'));
-    btnWant.addEventListener('click', () => setStatus('wanted'));
-    inpTarget.addEventListener('change', () => persistCard(card));
-    inpNotes.addEventListener('change', () => persistCard(card));
-});
+boot();

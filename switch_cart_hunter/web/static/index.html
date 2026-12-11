@@ -1,5 +1,85 @@
 <!doctype html>
 <html lang="el">
+<head>
 <meta charset="utf-8">
-<title>Switch Cart Hunter</title>
-<h1>Η συλλογή μου — σύντομα</h1>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switch Exclusives</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header id="top">
+  <div class="bar">
+    <h1>🎮 Switch Exclusives</h1>
+    <div class="collection">
+      <div class="collection-row"><span>Συλλογή</span><span id="bar-owned"></span></div>
+      <div class="meter"><div id="bar-fill"></div></div>
+    </div>
+    <div class="chip" id="bar-watching"></div>
+    <div class="chip good" id="bar-below"></div>
+    <div class="chip" id="bar-cost"></div>
+    <div class="muted" id="bar-times"></div>
+    <div class="actions">
+      <button type="button" id="check">⚡ Έλεγχος τώρα</button>
+      <a class="btn" href="/api/export.csv" download>↓ CSV</a>
+    </div>
+  </div>
+  <div class="bar filters">
+    <input id="search" type="search" placeholder="🔍 Αναζήτηση τίτλου…" aria-label="Αναζήτηση τίτλου" autocomplete="off">
+    <div class="tabs" role="group" aria-label="Φίλτρο">
+      <button type="button" class="tab" id="tab-all" data-tab="all"></button>
+      <button type="button" class="tab" id="tab-missing" data-tab="missing"></button>
+      <button type="button" class="tab" id="tab-wanted" data-tab="wanted"></button>
+      <button type="button" class="tab" id="tab-owned" data-tab="owned"></button>
+    </div>
+    <select id="sort" aria-label="Ταξινόμηση">
+      <option value="title">Τίτλος</option>
+      <option value="price">Φθηνότερη τιμή</option>
+      <option value="year">Νεότερα</option>
+      <option value="score">Βαθμολογία</option>
+    </select>
+  </div>
+</header>
+
+<main id="main">
+  <p id="notice" role="status" class="muted"></p>
+  <ul id="list"></ul>
+</main>
+
+<section id="catalog" hidden>
+  <h2>Κατεβαίνει ο κατάλογος</h2>
+  <p id="catalog-progress" role="status" class="muted"></p>
+</section>
+
+<aside id="panel" role="dialog" aria-modal="false" aria-labelledby="p-title" hidden>
+  <div class="p-head">
+    <div>
+      <h2 id="p-title"></h2>
+      <div class="muted" id="p-meta"></div>
+    </div>
+    <button type="button" id="p-close" aria-label="Κλείσιμο">✕</button>
+  </div>
+  <img id="p-img" alt="">
+  <div class="p-actions">
+    <button type="button" id="btn-owned">✓ Το έχω</button>
+    <button type="button" id="btn-wanted">👁 Παρακολουθώ</button>
+    <label>Στόχος <input id="target" type="number" placeholder="—" min="0" max="1000" step="0.01" inputmode="decimal"> €</label>
+  </div>
+  <p id="p-desc"></p>
+  <button type="button" id="p-more" class="link" hidden>περισσότερα</button>
+  <div class="p-chart-head">
+    <h3>Εξέλιξη τιμής</h3>
+    <div class="ranges" role="group" aria-label="Διάστημα">
+      <button type="button" class="range" data-days="30">1Μ</button>
+      <button type="button" class="range" data-days="90">3Μ</button>
+      <button type="button" class="range" data-days="365">1Χ</button>
+      <button type="button" class="range" data-days="0">Όλα</button>
+    </div>
+  </div>
+  <div id="chart"></div>
+  <div id="legend" class="muted"></div>
+  <div id="price-table"></div>
+</aside>
+<script src="/static/app.js"></script>
+</body>
+</html>
