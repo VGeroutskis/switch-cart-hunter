@@ -70,6 +70,24 @@ def test_list_and_tabs(small_db, open_page):
     assert errors == []
 
 
+def test_grid_is_default_and_list_is_remembered(small_db, open_page):
+    page, errors = open_page({"width": 390, "height": 844})
+    page.wait_for_selector("#list li")
+    assert page.get_attribute("#view-grid", "aria-pressed") == "true"
+    cols = page.evaluate("getComputedStyle(document.getElementById('list')).gridTemplateColumns.split(' ').length")
+    assert cols == 2  # two cards per row on a phone
+    page.click("#view-list")
+    assert "grid" not in (page.get_attribute("#list", "class") or "")
+    page.reload()
+    page.wait_for_selector("#list li")
+    assert page.get_attribute("#view-list", "aria-pressed") == "true"  # the chosen view is remembered
+    assert "grid" not in (page.get_attribute("#list", "class") or "")
+    page.click("#view-grid")
+    page.click("#list li .open")
+    page.wait_for_selector("#panel:not([hidden])")  # a card opens the same panel
+    assert errors == []
+
+
 def test_search_filters(small_db, open_page):
     page, errors = open_page()
     page.wait_for_selector("#list li")

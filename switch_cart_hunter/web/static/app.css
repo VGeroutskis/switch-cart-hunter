@@ -30,8 +30,8 @@ input,select{background:var(--bg);border:1px solid var(--line2);border-radius:8p
 .actions{margin-left:auto;display:flex;gap:6px}
 #search{flex:1;min-width:200px}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
-.tab{border-radius:16px;padding:6px 12px;background:var(--card)}
-.tab[aria-pressed=true]{background:var(--sel)}
+.tab,.view{border-radius:16px;padding:6px 12px;background:var(--card)}
+.tab[aria-pressed=true],.view[aria-pressed=true]{background:var(--sel)}
 #notice{padding:0 16px;margin:8px 0}
 #notice:empty{display:none}
 #list{list-style:none;margin:0;padding:8px 16px;max-width:900px}
@@ -46,6 +46,13 @@ input,select{background:var(--bg);border:1px solid var(--line2);border-radius:8p
 .price b.good{color:var(--good)}
 .watch{padding:3px 6px;background:none;border:1px solid #33416a;opacity:.6}
 .watch[aria-pressed=true]{background:var(--sel);opacity:1}
+#list.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;max-width:none}
+#list.grid li{display:block;position:relative;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+#list.grid .open{grid-template-columns:1fr 1fr;align-items:start;gap:6px 8px;padding:0 0 10px;border-radius:10px}
+#list.grid .open>img,#list.grid .noimg{grid-column:1/-1;width:100%;height:auto;aspect-ratio:16/9;border-radius:10px 10px 0 0}
+#list.grid .info{grid-column:1/-1}
+#list.grid .info,#list.grid .price{padding:0 10px}
+#list.grid .watch{position:absolute;top:6px;right:6px;background:#0b1020cc;opacity:1}
 #catalog{max-width:480px;margin:20vh auto;padding:0 16px;text-align:center}
 #panel{position:fixed;top:0;right:0;bottom:0;width:min(46%,560px);min-width:380px;background:#101a36;border-left:1px solid var(--line2);box-shadow:-12px 0 30px #0008;padding:14px 16px;overflow-y:auto;z-index:3}
 .p-head{display:flex;justify-content:space-between;align-items:start;gap:8px}
@@ -81,4 +88,5 @@ input,select{background:var(--bg);border:1px solid var(--line2);border-radius:8p
   .open{grid-template-columns:84px 1fr 70px 70px;gap:6px}
   .open img,.noimg{width:84px;height:48px}
   #list{padding:8px}
+  #list.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 }

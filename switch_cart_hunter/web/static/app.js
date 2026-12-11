@@ -41,6 +41,7 @@ let games = [];
 let tab = store.get("tab", "missing");
 let belowOnly = false;
 let sort = store.get("sort", "title");
+let layout = store.get("view", "grid");
 let openId = null;
 let opener = null;
 let detail = null;
@@ -96,6 +97,8 @@ function renderList(focusSel) {
     b.textContent = `${label} ${games.filter(f).length}`;
     b.setAttribute("aria-pressed", String(k === tab && !belowOnly));
   }
+  $("list").classList.toggle("grid", layout === "grid");
+  for (const b of document.querySelectorAll(".view")) b.setAttribute("aria-pressed", String(b.dataset.view === layout));
   $("bar-below").setAttribute("aria-pressed", String(belowOnly));
   say(view.length ? "" : "Δεν βρέθηκε κανένα παιχνίδι.");
   if (focusSel) document.querySelector(focusSel)?.focus();
@@ -356,6 +359,7 @@ if (!(tab in TABS)) tab = "missing";
 $("search").addEventListener("input", () => renderList());
 $("sort").addEventListener("change", (e) => { sort = e.target.value; store.set("sort", sort); renderList(); });
 for (const b of document.querySelectorAll(".tab")) b.addEventListener("click", () => { tab = b.dataset.tab; belowOnly = false; store.set("tab", tab); renderList(); });
+for (const b of document.querySelectorAll(".view")) b.addEventListener("click", () => { layout = b.dataset.view; store.set("view", layout); renderList(); });
 $("bar-below").addEventListener("click", () => { belowOnly = !belowOnly; renderList(); });
 window.addEventListener("popstate", () => {
   pushed = false;
@@ -375,8 +379,13 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closePanel();
   const btn = document.activeElement;
   if (e.key === "/" && !/^(INPUT|SELECT|TEXTAREA)$/.test(btn?.tagName)) { e.preventDefault(); $("search").focus(); }
-  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && btn?.classList.contains("open")) {
-    const next = btn.closest("li")[e.key === "ArrowDown" ? "nextElementSibling" : "previousElementSibling"];
+  if (e.key.startsWith("Arrow") && btn?.classList.contains("open")) {
+    // grid: left/right step one card, up/down one row; list: up/down step one row
+    const grid = layout === "grid";
+    const cols = grid ? getComputedStyle($("list")).gridTemplateColumns.split(" ").length : 1;
+    const step = { ArrowDown: cols, ArrowUp: -cols, ArrowRight: grid ? 1 : 0, ArrowLeft: grid ? -1 : 0 }[e.key];
+    const items = [...$("list").children];
+    const next = step && items[items.indexOf(btn.closest("li")) + step];
     if (next) { e.preventDefault(); next.querySelector(".open").focus(); }
   }
 });
