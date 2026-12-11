@@ -1,5 +1,7 @@
 # Switch Cart Hunter: νέο UI συλλογής, Telegram, ημερήσιος έλεγχος, Docker, wizard, open source
 
+> **Όνομα project:** **Switch Cart Hunter** (`switch-cart-hunter`). Η ιδέα: «κυνήγι» φυσικών κασετών (carts) Nintendo Switch για ολοκλήρωση συλλογής. Επιλέχθηκε στις 11/12/2026 αφού έλεγξα GitHub και web, και δεν βρέθηκε repo ή εφαρμογή με αυτό το όνομα. Τα `switch-exclusives`, `cartwatch` και `cart-hunter` είτε ήταν πιασμένα είτε δεν περιέγραφαν τι κάνει. Repo: `github.com/VGeroutskis/switch-cart-hunter`. Το README δηλώνει ότι το project δεν σχετίζεται με τη Nintendo.
+
 ## Γιατί
 
 Ο χρήστης θέλει να αποκτήσει **και τα 196** Switch exclusives. Η εφαρμογή γίνεται εργαλείο ολοκλήρωσης συλλογής:
@@ -202,7 +204,7 @@ Module `switch_watch/telegram.py`:
   - Non-root χρήστης `app`, `ENV SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0`, `VOLUME /data`, `EXPOSE 8080`.
   - `HEALTHCHECK` στο `GET /api/summary` (ή `/` στο setup).
   - Το entrypoint είναι ο UI server. Τα CLI commands περνούν ως όρισμα, π.χ. `docker compose run --rm app --check-game …`.
-- **`docker-compose.yml`:** service `app` με **και** `image: ${SWITCH_IMAGE:-ghcr.io/<owner>/switch-cart-hunter:latest}` **και** `build: .`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `environment: TZ=Europe/Athens`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
+- **`docker-compose.yml`:** service `app` με **και** `image: ${SWITCH_IMAGE:-ghcr.io/vgeroutskis/switch-cart-hunter:latest}` **και** `build: .`, `ports: ["127.0.0.1:8080:8080"]`, `volumes: ["./data:/data"]`, `environment: TZ=Europe/Athens`, `restart: unless-stopped`, `shm_size: 1gb` (για το Chromium).
   - **Pull αλλιώς build.** Με την default πολιτική του Compose (`pull_policy: missing`) το `docker compose up` κατεβάζει το image από το registry αν δεν υπάρχει τοπικά. Αν το pull αποτύχει (δεν έχει δημοσιευτεί, είναι private, δεν υπάρχει δίκτυο), το Compose αγνοεί την αποτυχία επειδή η υπηρεσία έχει `build`, και το χτίζει τοπικά. Αυτό επιβεβαιώθηκε στον κώδικα του Compose (`pkg/compose/pull.go`) και θα επιβεβαιωθεί πρακτικά στο Task 7. Το `docker compose up --build` χτίζει πάντα τοπικά, και το `docker compose pull` φέρνει τη νέα έκδοση.
 - **GitHub Container Registry (`ghcr.io`).** Υπάρχει, και είναι δωρεάν για δημόσια packages. Το `.github/workflows/docker.yml` έχει δύο jobs:
   - `test`: `pip install -r requirements.txt pytest`, `playwright install --with-deps chromium`, `pytest -q`.
