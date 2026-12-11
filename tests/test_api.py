@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 import socket
 import threading
 import time
@@ -248,3 +249,60 @@ def test_check_running_flag_and_lock_released(call, monkeypatch):
         deadline = time.time() + 5
         while call("GET", "/api/check")[1]["running"] and time.time() < deadline:
             time.sleep(0.02)
+
+
+def _usage(*rows):
+    conn = db.get_db_connection()
+    conn.executemany("INSERT INTO ai_usage (run_id, game_id, store_id, model, input_tokens, output_tokens, cost_usd) VALUES (?, ?, 1, 'm', 1, 1, ?)", rows)
+    conn.commit()
+    conn.close()
+
+
+def test_summary_ai_costs(call, small_db):
+    _usage((1, 1, 0.01), (2, 1, 0.002), (2, 1, 0.003))
+    db.set_meta_ts("last_prices_run_id", 2)
+    s = call("GET", "/api/summary")[1]
+    assert s["ai_cost_last_run_usd"] == pytest.approx(0.005)
+    assert s["ai_cost_month_usd"] == pytest.approx(0.015)
+
+
+def test_summary_ai_cost_zero_for_cached_run(call, small_db):
+    _usage((1, 1, 0.01))
+    db.set_meta_ts("last_prices_run_id", 3)
+    s = call("GET", "/api/summary")[1]
+    assert s["ai_cost_last_run_usd"] == 0.0
+    assert call("GET", "/api/summary")[1]["ai_cost_month_usd"] == pytest.approx(0.01)
+
+
+def test_summary_ai_cost_none_without_data(call, small_db):
+    s = call("GET", "/api/summary")[1]
+    assert s["ai_cost_last_run_usd"] is None and s["ai_cost_month_usd"] is None
+
+
+def test_game_detail_ai_costs(call, small_db):
+    _usage((1, 1, 0.01), (2, 1, 0.002), (2, 1, 0.003))
+    d = call("GET", "/api/games/1")[1]
+    assert d["ai_cost_last_usd"] == pytest.approx(0.005) and d["ai_cost_total_usd"] == pytest.approx(0.015)
+    d2 = call("GET", "/api/games/2")[1]
+    assert d2["ai_cost_last_usd"] is None and d2["ai_cost_total_usd"] is None
+
+
+def test_ai_month_boundary_is_local_midnight(call, small_db, monkeypatch):
+    from datetime import datetime
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = "Europe/Athens"
+    time.tzset()
+    try:
+        monkeypatch.setattr(queries, "_now", lambda: datetime(2027, 1, 1, 0, 30).astimezone())
+        conn = db.get_db_connection()
+        for ts, cost in (("2026-12-31 22:45:00", 0.5), ("2026-12-31 21:30:00", 7)):
+            conn.execute("INSERT INTO ai_usage (run_id, game_id, store_id, model, input_tokens, output_tokens, cost_usd, created_at) VALUES (1, 1, 1, 'm', 1, 1, ?, ?)", (cost, ts))
+        conn.commit()
+        conn.close()
+        assert call("GET", "/api/summary")[1]["ai_cost_month_usd"] == pytest.approx(0.5)
+    finally:
+        if old is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = old
+        time.tzset()

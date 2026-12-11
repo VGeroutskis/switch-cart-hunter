@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import datetime
+from datetime import datetime, timezone
 
 from switch_cart_hunter import config
 from switch_cart_hunter import db
@@ -92,11 +92,34 @@ def list_games() -> list[dict]:
             conn.close()
 
 
+def _now() -> datetime:
+    return datetime.now().astimezone()  # local time, tz-aware; patched in tests
+
+
+def _ai_cost(conn, where: str, *args) -> tuple[int, float | None]:
+    """(rows, SUM(cost_usd)); the sum is None when no row has a known cost."""
+    n, total = conn.execute(f"SELECT COUNT(*), SUM(cost_usd) FROM ai_usage WHERE {where}", args).fetchone()
+    return n, total
+
+
 def summary() -> dict:
     games = list_games()
     wanted = [g for g in games if g["status"] == "wanted"]
     last = db.get_meta_ts("last_prices_run")
+    run_id = int(db.get_meta_ts("last_prices_run_id"))
+    month_start = _now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    with state.DB_LOCK:
+        conn = db.get_db_connection()
+        try:
+            n, last_cost = _ai_cost(conn, "run_id = ?", run_id)
+            _, month_cost = _ai_cost(conn, "created_at >= ?", month_start.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
+        finally:
+            conn.close()
+    if run_id and not n:
+        last_cost = 0.0  # the run made no AI calls (all cached): free, not unknown
     return {
+        "ai_cost_last_run_usd": last_cost if run_id else None,
+        "ai_cost_month_usd": month_cost,
         "owned": sum(g["status"] == "owned" for g in games),
         "total": len(games),
         "watching": len(wanted),
@@ -138,6 +161,8 @@ def game_detail(game_id: int) -> dict | None:
                     (game_id,),
                 )
             ]
+            _, last_cost = _ai_cost(conn, "game_id = ? AND run_id = (SELECT MAX(run_id) FROM ai_usage WHERE game_id = ?)", game_id, game_id)
+            _, total_cost = _ai_cost(conn, "game_id = ?", game_id)
         finally:
             conn.close()
     current = [
@@ -157,6 +182,8 @@ def game_detail(game_id: int) -> dict | None:
         "listings": current,
         "history": history,
         "lowest_ever": min(seen) if seen else None,
+        "ai_cost_last_usd": last_cost,
+        "ai_cost_total_usd": total_cost,
     }
 
 
