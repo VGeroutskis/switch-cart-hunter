@@ -1,6 +1,5 @@
 import csv
 import io
-import math
 from datetime import datetime
 
 from switch_cart_hunter import config
@@ -10,6 +9,7 @@ from switch_cart_hunter import state
 from switch_cart_hunter import text
 
 STATUSES = ("none", "owned", "wanted")
+MAX_TARGET_EUR = 1_000_000
 
 
 def _trend(cur: float, old: float | None) -> str | None:
@@ -165,8 +165,9 @@ def update_game(game_id: int, status: str | None, target_price: float | None, se
     if status is not None and status not in STATUSES:
         raise ValueError("status")
     if set_target and target_price is not None:
-        if isinstance(target_price, bool) or not isinstance(target_price, (int, float)) or not math.isfinite(target_price) or target_price < 0:
-            raise ValueError("target_price")
+        if isinstance(target_price, bool) or not isinstance(target_price, (int, float)) or not 0 <= target_price <= MAX_TARGET_EUR:
+            raise ValueError("target_price")  # the range check also rejects nan/inf
+        target_price = float(target_price)
     with state.DB_LOCK:
         conn = db.get_db_connection()
         try:
@@ -174,6 +175,8 @@ def update_game(game_id: int, status: str | None, target_price: float | None, se
                 return None
             cur = conn.execute("SELECT status, target_price, notes FROM user_collection WHERE game_id = ?", (game_id,)).fetchone()
             new_status = status or (cur["status"] if cur else "none")
+            if status == "none" and not set_target:
+                set_target, target_price = True, None  # explicit "none" drops the target instead of flipping back to wanted
             new_target = target_price if set_target else (cur["target_price"] if cur else None)
             if new_status == "none" and new_target is not None:
                 new_status = "wanted"

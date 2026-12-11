@@ -58,7 +58,7 @@ def reload() -> None:
     CACHE_TTL_SECONDS = env_int("SWITCH_CACHE_TTL_SECONDS", 3600, 0, 7 * 86400)
     DAILY_AT = parse_daily_at(os.environ.get("SWITCH_DAILY_AT"))
     CATALOG_EVERY_DAYS = env_int("SWITCH_CATALOG_EVERY_DAYS", 7, 1, 365)
-    ALLOWED_HOSTS = frozenset(_LOCAL_HOSTS) | {h.strip() for h in os.environ.get("SWITCH_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    ALLOWED_HOSTS = frozenset(_LOCAL_HOSTS) | {h.strip().lower() for h in os.environ.get("SWITCH_ALLOWED_HOSTS", "").split(",") if h.strip()}
     TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     DEFAULT_AI_MODELS = os.environ.get("SWITCH_AI_MODELS") or _BUILTIN_AI_MODELS

@@ -1,5 +1,6 @@
 import http.client
 import json
+import socket
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -94,6 +95,8 @@ def test_update_rejects_bad_input(call):
     for bad in ({"status": "x"}, {"target_price": "abc"}, {"target_price": -5}, {"target_price": True},
                 {"target_price": float("nan")}):
         assert call("POST", "/api/games/1", bad)[0] == 400, bad
+    for huge in ("1" + "0" * 30, "1" + "0" * 400):
+        assert call("POST", "/api/games/1", raw='{"target_price": %s}' % huge, headers={"Content-Type": "application/json"})[0] == 400
     assert call("POST", "/api/games/1", raw="[1]", headers={"Content-Type": "application/json"})[0] == 400
     assert call("POST", "/api/games/1", raw="{oops", headers={"Content-Type": "application/json"})[0] == 400
     assert call("POST", "/api/games/999", {"status": "owned"})[0] == 404
@@ -192,3 +195,46 @@ def test_no_catalog_with_games_or_without_env(small_db, env_file, monkeypatch):
     conn.close()
     env_file.unlink()
     assert server.start_first_run_catalog() is None  # setup mode
+
+
+def test_status_none_clears_target(call):
+    st, d = call("POST", "/api/games/1", {"status": "none"})
+    assert st == 200 and d["status"] == "none" and d["target_price"] is None
+    assert collection_rows() == []
+
+
+def test_body_cap_and_missing_host(srv):
+    def raw(request: bytes) -> bytes:
+        with socket.create_connection(("127.0.0.1", srv.server_port), timeout=5) as c:
+            c.sendall(request)
+            return c.recv(4096)
+    head = b"POST /api/games/1 HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: %s\r\n\r\n"
+    assert b" 413 " in raw(head % b"70000").split(b"\r\n")[0] + b" "
+    assert b" 413 " in raw(head % b"-1").split(b"\r\n")[0] + b" "
+    assert b" 403 " in raw(b"GET /api/games HTTP/1.0\r\n\r\n").split(b"\r\n")[0] + b" "
+
+
+def test_check_reports_catalog_during_first_run(call, monkeypatch):
+    conn = db.get_db_connection()
+    conn.execute("DELETE FROM games")
+    conn.commit()
+    conn.close()
+    release = threading.Event()
+    monkeypatch.setattr(watcher, "run_catalog_scrape", lambda *a, **k: release.wait(5))
+    t = server.start_first_run_catalog()
+    try:
+        assert call("GET", "/api/check")[1]["task"] == "catalog"
+    finally:
+        release.set()
+        t.join(5)
+    assert call("GET", "/api/check")[1]["running"] is False
+
+
+def test_check_running_flag_and_lock_released(call, monkeypatch):
+    monkeypatch.setattr(watcher, "run_parallel_price_watcher", lambda **kw: None)
+    monkeypatch.setattr(telegram, "notify_targets_hit", lambda: 0)
+    for _ in range(2):
+        assert call("POST", "/api/check", {})[0] == 200  # a second run needs the flock free again
+        deadline = time.time() + 5
+        while call("GET", "/api/check")[1]["running"] and time.time() < deadline:
+            time.sleep(0.02)

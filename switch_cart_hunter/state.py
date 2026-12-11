@@ -14,6 +14,7 @@ _RUN_BLOCKED_STORES_LOCK = threading.RLock()
 RUNTIME_STATE = {
     "catalog_running": False,
     "prices_running": False,
+    "check_running": False,  # a manual "check now" (prices + notifications) is in flight
     "active_task": "",
     "progress_completed": 0,
     "progress_total": 0,

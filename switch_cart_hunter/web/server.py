@@ -3,7 +3,6 @@ import re
 import threading
 import time
 from contextlib import ExitStack
-from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -33,6 +32,8 @@ def _host_allowed(host_header: str | None) -> bool:
 
 
 class CollectionHandler(BaseHTTPRequestHandler):
+    timeout = 30  # a stalled client must not pin a thread forever
+
     def log_message(self, format, *args):
         pass
 
@@ -120,7 +121,7 @@ class CollectionHandler(BaseHTTPRequestHandler):
     def _check_status(self) -> dict:
         with state.STATE_LOCK:
             rs = state.RUNTIME_STATE
-            task = "catalog" if rs["catalog_running"] else "prices" if rs["prices_running"] else None
+            task = "catalog" if rs["catalog_running"] else "prices" if rs["prices_running"] or rs["check_running"] else None
             done, total, started = rs["progress_completed"], rs["progress_total"], rs["progress_started_at"]
         eta = None
         if task and started and total > 0 and done > 0:
@@ -174,13 +175,20 @@ class CollectionHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "message": "Τρέχει ήδη έλεγχος"}, 409)
             return
 
+        with state.STATE_LOCK:
+            state.RUNTIME_STATE["check_running"] = True  # visible to GET /api/check before this reply and until the flock is released
+
         def run():
-            with stack:  # the flock is held until the check and the notifications are done
-                try:
-                    watcher.run_parallel_price_watcher(scope="wanted", force_refresh=False)
-                    telegram.notify_targets_hit()
-                except Exception as exc:
-                    print(f"[Check] Απέτυχε: {type(exc).__name__}")
+            try:
+                with stack:  # the flock is held until the check and the notifications are done
+                    try:
+                        watcher.run_parallel_price_watcher(scope="wanted", force_refresh=False)
+                        telegram.notify_targets_hit()
+                    except Exception as exc:
+                        print(f"[Check] Απέτυχε: {type(exc).__name__}")
+            finally:
+                with state.STATE_LOCK:
+                    state.RUNTIME_STATE["check_running"] = False
 
         threading.Thread(target=run, daemon=True).start()
         self._send_json({"ok": True})

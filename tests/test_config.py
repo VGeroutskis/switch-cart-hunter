@@ -61,7 +61,7 @@ def test_parse_daily_at(value, expected):
 
 
 def test_allowed_hosts(monkeypatch):
-    monkeypatch.setenv("SWITCH_ALLOWED_HOSTS", "nas.local, foo")
+    monkeypatch.setenv("SWITCH_ALLOWED_HOSTS", "NAS.local, foo")
     config.reload()
     assert config.ALLOWED_HOSTS == frozenset({"localhost", "127.0.0.1", "[::1]", "nas.local", "foo"})
     monkeypatch.delenv("SWITCH_ALLOWED_HOSTS")
