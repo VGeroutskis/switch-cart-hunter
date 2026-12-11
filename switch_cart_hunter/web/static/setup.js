@@ -82,7 +82,7 @@ const mask = (s) => "••••" + s.trim().slice(-4);
 const SECRET = /KEY|TOKEN/;
 const hasAi = () => [...document.querySelectorAll("#ai-rows input[data-env]")].some((i) => i.value.trim());
 // AI works only if some model in the saved chain has its provider's key.
-const aiOk = () => chain().split(",").some((m) => (document.querySelector(`#key-${m.split(":")[0]}`) || {}).value?.trim());
+const aiOk = () => chain().split(",").some((m) => (document.querySelector(`#key-${m.trim().split(":")[0]}`) || {}).value?.trim());
 const hasTg = () => $("tg-token").value.trim() && $("tg-chat").value.trim();
 
 function refresh() {
