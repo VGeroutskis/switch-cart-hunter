@@ -1,23 +1,21 @@
-FROM mcr.microsoft.com/playwright/python:v1.65.3-noble
+FROM python:3.12-slim
 
-ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_BREAK_SYSTEM_PACKAGES=1 \
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     SWITCH_DATA_DIR=/data SWITCH_HOST=0.0.0.0
-
-# tzdata so the TZ from the data-dir .env resolves; the base image ships the browsers
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
-    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# libatomic1 is needed to start the playwright driver itself; tzdata so the TZ from the data-dir .env resolves; full chromium only (the app launches channel="chromium")
+RUN pip install -r requirements.txt \
+    && apt-get update && apt-get install -y --no-install-recommends tzdata libatomic1 \
+    && playwright install --with-deps --no-shell chromium \
+    && chmod -R a+rX /ms-playwright \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY switch_cart_hunter ./switch_cart_hunter
 
-# the base image's UID 1000 user is `ubuntu` (pwuser is 1001); rename it to app
-RUN usermod -l app -d /home/app -m ubuntu && groupmod -n app ubuntu \
-    && mkdir /data && chown 1000:1000 /data
+RUN useradd -m -u 1000 app && mkdir /data && chown 1000:1000 /data
 USER app
-ENV HOME=/home/app
 
 VOLUME /data
 EXPOSE 8080

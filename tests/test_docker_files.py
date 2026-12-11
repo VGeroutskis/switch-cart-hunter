@@ -26,7 +26,8 @@ def test_compose_does_not_set_tz():
 
 def test_dockerfile_runtime_contract():
     df = read("Dockerfile")
-    assert re.search(r"^FROM mcr\.microsoft\.com/playwright/python:v1\.65\.3-", df, re.M)
+    assert re.search(r"^FROM python:3\.12-slim", df, re.M)
+    assert "playwright install" in df and "PLAYWRIGHT_BROWSERS_PATH" in df
     assert "SWITCH_DATA_DIR=/data" in df and "SWITCH_HOST=0.0.0.0" in df
     assert re.search(r"^VOLUME \[?\"?/data", df, re.M)
     assert re.search(r"^EXPOSE 8080", df, re.M)
