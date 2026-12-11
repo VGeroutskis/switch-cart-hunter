@@ -4,7 +4,7 @@ data/
 .git
 .superpowers
 tests/fixtures/raw
-__pycache__
+**/__pycache__
 images/
 .pytest_cache
 .playwright_profile

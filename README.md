@@ -25,14 +25,17 @@
 ```bash
 git clone https://github.com/VGeroutskis/switch-cart-hunter.git
 cd switch-cart-hunter
+mkdir -p data
 docker compose up -d
 ```
 
-Άνοιξε το <http://localhost:8080>. Την πρώτη φορά εμφανίζεται ο [wizard](#ο-wizard-πρώτης-εκτέλεσης). Μετά κατεβαίνει ο κατάλογος (λίγα λεπτά).
+Άνοιξε το <http://localhost:8080>. Την πρώτη φορά εμφανίζεται ο [wizard](#ο-wizard-πρώτης-εκτέλεσης). Μετά κατεβαίνει ο κατάλογος (λίγα λεπτά). Το `mkdir -p data` πρέπει να γίνει πριν το πρώτο `up`: αλλιώς το Docker δημιουργεί τον φάκελο ως root και η εφαρμογή (UID 1000) δεν μπορεί να γράψει σε αυτόν.
 
 - Το `docker compose up` κατεβάζει το έτοιμο image `ghcr.io/vgeroutskis/switch-cart-hunter:latest`. Αν δεν μπορεί (δεν έχει δημοσιευτεί, είναι private, δεν έχεις δίκτυο), το **χτίζει τοπικά** από το `Dockerfile` (μεγάλο image, ~1,8 GB, με Chromium). `docker compose up -d --build` χτίζει πάντα τοπικά.
 - Αν έκανες fork και θέλεις το δικό σου image: `SWITCH_IMAGE=ghcr.io/<χρήστης>/switch-cart-hunter:latest docker compose up -d`. (Ο κάτοχος του repo πρέπει να κάνει το package **public** μία φορά: GitHub → Packages → Package settings → Change visibility, αλλιώς οι άλλοι δεν μπορούν να το κατεβάσουν.)
-- Το compose δημοσιεύει το port **μόνο** στο `127.0.0.1:8080`, και τα δεδομένα μένουν στον φάκελο `./data` δίπλα στο repo. Το container τρέχει με UID 1000· αν ο χρήστης σου έχει άλλο, ξεσχολίασε το `user:` στο `docker-compose.yml`.
+- Το compose δημοσιεύει το port **μόνο** στο `127.0.0.1:8080`, και τα δεδομένα μένουν στον φάκελο `./data` δίπλα στο repo. Το container τρέχει με UID 1000· αν ο χρήστης σου έχει άλλο, ξεσχολίασε το `user:` στο `docker-compose.yml` και βάλε το δικό σου `uid:gid` (`id -u`, `id -g`).
+- **Μην αλλάξεις το `SWITCH_PORT` στο Docker** (το healthcheck και το port mapping περιμένουν `8080` μέσα στο container). Για άλλο port στον υπολογιστή σου άλλαξε μόνο την αριστερή πλευρά του mapping, π.χ. `"127.0.0.1:9090:8080"`.
+- Το FreeLLMAPI στον host φαίνεται από το container ως `http://host.docker.internal:3001/v1` (το compose το ορίζει, και ο wizard το προσυμπληρώνει). Το gateway πρέπει να ακούει στο `0.0.0.0`, όχι μόνο στο `127.0.0.1`, αλλιώς το container δεν το φτάνει.
 - **Μην ορίσεις** `TZ` (ή άλλο `SWITCH_*`) στο `environment` του compose εκτός αν θες να υπερισχύσει του `.env`: μια μεταβλητή του OS κερδίζει πάντα. Η ζώνη ώρας γράφεται από τον wizard στο `data/.env`.
 
 Χρήσιμα: `docker compose logs -f`, `docker compose stop`, `docker compose pull` (νέα έκδοση).
@@ -64,7 +67,7 @@ pipenv run python -m switch_cart_hunter
    | Cerebras | <https://cloud.cerebras.ai> | ναι |
    | OpenAI | <https://platform.openai.com/api-keys> | όχι |
    | Anthropic | <https://console.anthropic.com/settings/keys> | όχι |
-   | FreeLLMAPI | τοπικό gateway, με base URL (π.χ. `http://localhost:3001/v1`) | — |
+   | FreeLLMAPI | τοπικό gateway, με base URL (π.χ. `http://localhost:3001/v1`, στο Docker `http://host.docker.internal:3001/v1`) | — |
 
    Η σειρά των μοντέλων είναι προσυμπληρωμένη και αλλάζει.
 3. **Πρόγραμμα.** Ώρα ημερήσιου ελέγχου (default `09:00`), ζώνη ώρας (default `Europe/Athens`), κάθε πόσες μέρες ανανεώνεται ο κατάλογος (default 7).
@@ -90,6 +93,7 @@ pipenv run python -m switch_cart_hunter --profile-login
 ```bash
 docker compose stop
 pipenv install
+pipenv run playwright install chromium
 SWITCH_DATA_DIR=./data pipenv run python -m switch_cart_hunter --profile-login
 docker compose start
 ```
@@ -121,7 +125,7 @@ docker compose start
 | `TZ` | `Europe/Athens` (το γράφει ο wizard) | ζώνη ώρας |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | — | ειδοποιήσεις· αν λείπουν, καμία αποστολή |
 | `GOOGLE_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | — | κλειδιά AI |
-| `FREELLMAPI_API_KEY`, `FREELLMAPI_BASE_URL`, `FREELLMAPI_MODEL` | —, `http://localhost:3001/v1`, `auto` | τοπικό gateway FreeLLMAPI |
+| `FREELLMAPI_API_KEY`, `FREELLMAPI_BASE_URL`, `FREELLMAPI_MODEL` | —, `http://localhost:3001/v1` (Docker: `http://host.docker.internal:3001/v1`), `auto` | τοπικό gateway FreeLLMAPI |
 | `SWITCH_AI_MODELS` | ενσωματωμένη λίστα | σειρά μοντέλων `provider:όνομα`, χωρισμένα με κόμμα |
 | `SWITCH_AI_ENABLED` | `1` αν υπάρχει κλειδί | ενεργοποίηση AI |
 | `SWITCH_AI_<PROVIDER>_RPM` | ανά provider | αιτήματα ανά λεπτό |
@@ -164,7 +168,8 @@ docker compose start
 
 | Κατάστημα | Κατάσταση |
 |---|---|
-| Skroutz, BestPrice, Amazon.de, Vendora, Vinted, Insomnia | υποστηρίζονται· Skroutz και BestPrice μετά από ένα login/έλεγχο ασφαλείας (`--profile-login`) |
+| Amazon.de, Vendora, Vinted | υποστηρίζονται |
+| Skroutz, BestPrice, Insomnia | υποστηρίζονται μετά από ένα login/έλεγχο ασφαλείας (`--profile-login`) |
 | Xe.gr | ανάκτηση μέσω AI· μπορεί να ζητήσει έλεγχο ασφαλείας (βλ. login) |
 | Facebook Marketplace | θέλει login (`--fb-login`) |
 | Car.gr | μπορεί να μπλοκάρει κάποιες IP |

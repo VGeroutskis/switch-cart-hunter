@@ -16,6 +16,8 @@ def test_compose_publishes_only_localhost_and_has_fallback_build():
     assert "./data:/data" in compose
     assert "restart: unless-stopped" in compose
     assert re.search(r"shm_size:\s*\S+", compose)
+    assert re.search(r"^\s*init:\s*true\b", compose, re.M)
+    assert re.search(r'^\s*-\s*"host\.docker\.internal:host-gateway"', compose, re.M)  # FreeLLMAPI on the host
 
 
 def test_compose_does_not_set_tz():
@@ -38,7 +40,7 @@ def test_dockerfile_runtime_contract():
 
 def test_dockerignore_excludes_private_data():
     lines = read(".dockerignore").split()
-    for entry in ("data/", ".env", "*.db*", ".git", ".superpowers", "tests/fixtures/raw", "__pycache__", "images/"):
+    for entry in ("data/", ".env", "*.db*", ".git", ".superpowers", "tests/fixtures/raw", "**/__pycache__", "images/"):
         assert entry in lines
 
 
@@ -60,3 +62,8 @@ def test_workflow_shape():
     assert re.search(r"branches:\s*\[main\]", wf) and re.search(r"tags:\s*\[\"?v\*\"?\]", wf)
     assert "playwright install --with-deps chromium" in wf
     assert "ghcr.io/${{ github.repository_owner }}/switch-cart-hunter" in wf
+    assert re.search(r"pull_request:", wf) and re.search(r"^    if: github\.event_name == 'push'", wf, re.M)  # PRs run tests only
+    assert "pytest -q -rs" in wf and "SWITCH_REQUIRE_BROWSER" in wf
+    assert re.search(r"registry:\s*ghcr\.io", wf) and "secrets.GITHUB_TOKEN" in wf
+    assert "type=raw,value=latest" in wf and "type=semver,pattern={{version}}" in wf
+    assert "org.opencontainers.image.source=" in wf

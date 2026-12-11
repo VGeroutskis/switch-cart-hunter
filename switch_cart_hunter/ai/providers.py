@@ -225,7 +225,7 @@ def _agent_for_model(kind: str, model: str):
                         "Εγκατέστησε: pip install -U \"pydantic-ai-slim[openai]\""
                     ) from exc
                 freellmapi_model = model.split(":", 1)[1].strip() or os.getenv("FREELLMAPI_MODEL", "auto")
-                base_url = os.getenv("FREELLMAPI_BASE_URL", "http://localhost:3001/v1").strip().rstrip("/")
+                base_url = os.getenv("FREELLMAPI_BASE_URL", config.DEFAULT_FREELLMAPI_URL).strip().rstrip("/")
                 api_key = os.getenv("FREELLMAPI_API_KEY", "").strip()
                 if not api_key:
                     raise RuntimeError("Λείπει το FREELLMAPI_API_KEY από το .env (unified key από το FreeLLMAPI dashboard).")

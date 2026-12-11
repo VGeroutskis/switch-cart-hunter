@@ -8,5 +8,8 @@ services:
     volumes:
       - ./data:/data
     restart: unless-stopped
+    init: true  # PID 1 handles SIGTERM and reaps Chromium children
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reach a FreeLLMAPI gateway on the host (it must listen on 0.0.0.0)
     shm_size: 1gb
     # user: "1000:1000"  # set to your host uid:gid if different, so ./data files are yours

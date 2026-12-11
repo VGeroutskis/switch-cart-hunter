@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
 
 jobs:
   test:
@@ -15,10 +16,13 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest
       - run: playwright install --with-deps chromium
-      - run: pytest -q
+      - run: pytest -q -rs
+        env:
+          SWITCH_REQUIRE_BROWSER: "1"
 
   image:
     needs: test
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -9,7 +9,6 @@ from zoneinfo import ZoneInfo
 
 from switch_cart_hunter import config
 
-DEFAULT_FREELLMAPI_URL = "http://localhost:3001/v1"
 _RANGES = {"SWITCH_PORT": (1, 65535), "SWITCH_WORKERS": (1, 12), "SWITCH_CACHE_TTL_SECONDS": (0, 7 * 86400), "SWITCH_CATALOG_EVERY_DAYS": (1, 365)}
 _AI_KEYS = ("GOOGLE_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FREELLMAPI_API_KEY")
 
@@ -87,7 +86,7 @@ def validate(payload: dict) -> dict[str, str]:
 def defaults() -> dict[str, str]:
     return {
         "SWITCH_DAILY_AT": "09:00", "SWITCH_CATALOG_EVERY_DAYS": "7", "TZ": os.environ.get("TZ") or "Europe/Athens",
-        "SWITCH_AI_MODELS": config.DEFAULT_AI_MODELS, "FREELLMAPI_BASE_URL": DEFAULT_FREELLMAPI_URL,
+        "SWITCH_AI_MODELS": config.DEFAULT_AI_MODELS, "FREELLMAPI_BASE_URL": config.DEFAULT_FREELLMAPI_URL,
     }
 
 
@@ -147,7 +146,7 @@ def test_ai_key(provider: str, key: str, base_url: str | None = None) -> tuple[b
     try:
         key = _check(f"{provider.upper()}_API_KEY", "secret", str(key).strip())
         if provider == "freellmapi":
-            url = _check("FREELLMAPI_BASE_URL", "url", (base_url or DEFAULT_FREELLMAPI_URL).strip()).rstrip("/") + "/models"
+            url = _check("FREELLMAPI_BASE_URL", "url", (base_url or config.DEFAULT_FREELLMAPI_URL).strip()).rstrip("/") + "/models"
     except ValueError as exc:
         return False, str(exc.args[0])  # validation messages never contain the value
     headers = {header: template.format(key), "User-Agent": "switch-cart-hunter"}

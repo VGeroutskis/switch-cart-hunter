@@ -89,7 +89,8 @@ LISTING_BODY_TIMEOUT_MS = 22000
 IMAGE_DOWNLOAD_TIMEOUT_MS = 15000
 
 SCROLL_PAUSE_SEC = 0.8
-SCHEDULER_POLL_SEC = 10.0
+# From a container the host gateway is host.docker.internal (compose maps it); localhost would be the container itself.
+DEFAULT_FREELLMAPI_URL = f"http://{'host.docker.internal' if os.path.exists('/.dockerenv') else 'localhost'}:3001/v1"
 MIN_IMAGE_BYTES = 1000
 MIN_VALID_PRICE_EUR = 8.0
 MAX_VALID_PRICE_EUR = 250.0
