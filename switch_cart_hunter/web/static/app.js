@@ -38,7 +38,8 @@ async function api(path, body) {
 const say = (msg) => { $("notice").textContent = msg || ""; };
 
 let games = [];
-let tab = store.get("tab", "all");
+let tab = store.get("tab", "missing");
+let belowOnly = false;
 let sort = store.get("sort", "title");
 let openId = null;
 let opener = null;
@@ -46,11 +47,13 @@ let detail = null;
 let rangeDays = +store.get("range", "90");
 
 const cheapest = (g) => Math.min(g.best_new?.price ?? Infinity, g.best_used?.price ?? Infinity);
+const gap = (g) => (g.target_price == null ? Infinity : cheapest(g) - g.target_price); // negative = already under target
 const SORTS = {
   title: () => 0,
   price: (a, b) => cheapest(a) - cheapest(b) || 0, // Infinity - Infinity is NaN: `|| 0` keeps title order for unpriced games
   year: (a, b) => (b.year || 0) - (a.year || 0),
   score: (a, b) => (b.metascore ?? -1) - (a.metascore ?? -1),
+  target: (a, b) => gap(a) - gap(b) || 0,
 };
 const TABS = {
   all: ["Όλα", () => true],
@@ -59,21 +62,26 @@ const TABS = {
   owned: ["Τα έχω", (g) => g.status === "owned"],
 };
 
-function priceCell(b, cls, label) {
+const TREND = { down: ["↓", "good", "φθηνότερο από πριν 30 μέρες"], up: ["↑", "bad", "ακριβότερο από πριν 30 μέρες"], flat: ["→", "muted", "ίδια τιμή με πριν 30 μέρες"] };
+function priceCell(g, b, label) {
   if (!b) return h("div", { class: "price muted" }, "—");
-  return h("div", { class: "price" }, h("b", { class: cls }, eur.format(b.price)), h("br"), h("span", { class: "muted small" }, `${label} · ${b.store}`));
+  const [arrow, cls, tip] = TREND[b.trend] || [];
+  return h("div", { class: "price" },
+    h("b", { class: g.below_target && b.price <= g.target_price ? "good" : "" }, eur.format(b.price)),
+    arrow ? h("span", { class: `trend ${cls}`, role: "img", "aria-label": tip, title: tip }, ` ${arrow}`) : "",
+    h("br"), h("span", { class: "muted small" }, `${label} · ${b.store}`));
 }
 
 function rowFor(g) {
+  const meta = [g.year, g.metascore != null && `★ ${g.metascore}`, g.main_hours != null && `${g.main_hours} ώρες`].filter(Boolean).join(" · ");
   const sub = g.status === "owned" ? h("span", { class: "ok small" }, "✓ το έχεις")
     : g.below_target ? h("span", { class: "badge" }, "🎯 κάτω από στόχο")
     : g.target_price != null ? h("span", { class: "muted small" }, `στόχος ${eur.format(g.target_price)}`)
-    : h("span", { class: "muted small" }, [g.year, g.metascore != null && `★ ${g.metascore}`].filter(Boolean).join(" · "));
+    : "";
   const img = g.image_url ? h("img", { src: g.image_url, alt: g.title, loading: "lazy", decoding: "async" }) : h("div", { class: "noimg", role: "img", "aria-label": g.title });
   const open = h("button", { type: "button", class: "open", "aria-haspopup": "dialog", onclick: (e) => openPanel(g.id, e.currentTarget) },
-    img, h("div", { class: "info" }, h("b", {}, g.title), sub),
-    priceCell(g.best_new, g.below_target && g.best_new.price <= g.target_price ? "good" : "", "νέο"),
-    priceCell(g.best_used, g.below_target && g.best_used.price <= g.target_price ? "good" : "", "μεταχ."));
+    img, h("div", { class: "info" }, h("b", {}, g.title), h("span", { class: "muted small" }, meta), sub),
+    priceCell(g, g.best_new, "νέο"), priceCell(g, g.best_used, "μεταχ."));
   const watching = g.status === "wanted";
   const watch = h("button", { type: "button", class: "watch", "aria-pressed": String(watching), title: watching ? "Σταμάτα την παρακολούθηση" : "Παρακολούθηση", "aria-label": `Παρακολούθηση: ${g.title}`, onclick: () => setStatus(g.id, watching ? "none" : "wanted", `li[data-id="${g.id}"] .watch`) }, "👁");
   return h("li", { "data-id": g.id, class: g.status === "owned" ? "owned" : "" }, open, watch);
@@ -81,13 +89,14 @@ function rowFor(g) {
 
 function renderList(focusSel) {
   const q = $("search").value.trim().toLowerCase();
-  const view = games.filter((g) => TABS[tab][1](g) && g.title.toLowerCase().includes(q)).sort(SORTS[sort]);
+  const view = games.filter((g) => (belowOnly ? g.below_target : TABS[tab][1](g)) && g.title.toLowerCase().includes(q)).sort(SORTS[sort]);
   $("list").replaceChildren(...view.map(rowFor));
   for (const [k, [label, f]] of Object.entries(TABS)) {
     const b = $(`tab-${k}`);
     b.textContent = `${label} ${games.filter(f).length}`;
-    b.setAttribute("aria-pressed", String(k === tab));
+    b.setAttribute("aria-pressed", String(k === tab && !belowOnly));
   }
+  $("bar-below").setAttribute("aria-pressed", String(belowOnly));
   say(view.length ? "" : "Δεν βρέθηκε κανένα παιχνίδι.");
   if (focusSel) document.querySelector(focusSel)?.focus();
 }
@@ -103,25 +112,32 @@ async function renderSummary() {
 }
 
 // ---- panel ----
-async function openPanel(id, from) {
-  openId = id;
-  opener = from;
-  document.body.classList.add("panel-open");
+let openSeq = 0, pushed = false; // openSeq drops stale responses; pushed = we added the #game history entry
+async function openPanel(id, from, fromHash) {
+  const seq = ++openSeq;
+  let d;
   try {
-    detail = await api(`/api/games/${id}`);
+    d = await api(`/api/games/${id}`);
   } catch {
-    say("Δεν φορτώθηκαν τα στοιχεία του παιχνιδιού.");
-    openId = null;
-    document.body.classList.remove("panel-open");
+    if (seq === openSeq) say("Δεν φορτώθηκαν τα στοιχεία του παιχνιδιού.");
     return;
   }
-  if (openId !== id) return;
+  if (seq !== openSeq) return;
+  openId = id;
+  detail = d;
+  opener = from;
+  if (!fromHash) {
+    if (location.hash.startsWith("#game-")) history.replaceState(null, "", `#game-${id}`);
+    else { history.pushState(null, "", `#game-${id}`); pushed = true; }
+  }
+  document.body.classList.add("panel-open");
   renderPanel();
   $("panel").hidden = false;
   $("p-close").focus();
 }
 
-function closePanel() {
+function hidePanel() {
+  openSeq++;
   if (openId === null) return;
   const id = openId;
   openId = null;
@@ -131,10 +147,22 @@ function closePanel() {
   back?.focus();
 }
 
+function closePanel() {
+  if (openId === null) return;
+  hidePanel();
+  if (!location.hash.startsWith("#game-")) return;
+  if (pushed) { pushed = false; history.back(); } else history.replaceState(null, "", location.pathname + location.search);
+}
+
 function renderPanel() {
   const d = detail;
   $("p-title").textContent = d.title;
   $("p-meta").textContent = [d.developer, d.year, d.metascore != null && `★ ${d.metascore}`, d.main_hours != null && `${d.main_hours} ώρες`].filter(Boolean).join(" · ");
+  const p = d.players || {};
+  const facts = [d.publisher && `Εκδότης: ${d.publisher}`, d.cart_code && `Κωδικός: ${d.cart_code}`, d.msrp != null && `MSRP: ${eur.format(d.msrp)}`,
+    p.local && `Τοπικοί παίκτες: ${p.local}`, p.online && `Online παίκτες: ${p.online}`].filter(Boolean);
+  $("p-facts").textContent = facts.join(" · ");
+  $("p-facts").hidden = !facts.length;
   const img = $("p-img");
   img.hidden = !d.image_url;
   img.src = d.image_url || "";
@@ -229,6 +257,7 @@ function renderChart() {
   box.replaceChildren(svg);
 }
 
+// Resolves true when saved, false (with a notice) otherwise.
 async function save(id, body, focusSel) {
   try {
     const d = await api(`/api/games/${id}`, body);
@@ -237,33 +266,40 @@ async function save(id, body, focusSel) {
     if (openId === id) { detail = d; renderPanel(); }
     renderList(focusSel);
     renderSummary();
+    return true;
   } catch {
     say("Η αποθήκευση απέτυχε.");
+    return false;
   }
 }
 const setStatus = (id, status, focusSel) => save(id, { status }, focusSel);
-function saveTarget() {
-  const t = $("target");
-  if (t.value === t.dataset.sent) return;
+async function saveTarget() {
+  const t = $("target"), prev = t.dataset.sent, id = detail.id;
+  if (!t.validity.valid) { t.value = prev; say("Ο στόχος πρέπει να είναι αριθμός από 0 έως 1000."); return; } // bad text reads as "": never send it as a clear
+  if (t.value === prev) return;
   t.dataset.sent = t.value;
-  save(detail.id, { target_price: t.value === "" ? null : Number(t.value) });
+  if (!(await save(id, { target_price: t.value === "" ? null : Number(t.value) })) && openId === id) t.value = t.dataset.sent = prev;
 }
 
 // ---- checks and first-run catalog ----
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function pollCheck() {
   const btn = $("check");
-  let c = await api("/api/check");
-  if (!c.running) return;
-  btn.disabled = true;
-  while (c.running) {
-    btn.textContent = c.total ? `⚡ Έλεγχος ${c.completed}/${c.total}` : "⚡ Έλεγχος…";
-    await sleep(2000);
-    c = await api("/api/check");
+  try {
+    let c = await api("/api/check");
+    if (!c.running) return;
+    btn.disabled = true;
+    while (c.running) {
+      btn.textContent = c.total ? `⚡ Έλεγχος ${c.completed}/${c.total}` : "⚡ Έλεγχος…";
+      await sleep(2000);
+      try { c = await api("/api/check"); } catch { say("Χάθηκε η σύνδεση με τον server· ξαναδοκιμάζω…"); c = { running: true }; }
+    }
+    await load();
+    if (openId !== null) { detail = await api(`/api/games/${openId}`); renderPanel(); }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "⚡ Έλεγχος τώρα";
   }
-  btn.disabled = false;
-  btn.textContent = "⚡ Έλεγχος τώρα";
-  await load();
 }
 async function startCheck() {
   $("check").disabled = true;
@@ -281,11 +317,15 @@ async function catalogScreen() {
   $("top").hidden = $("main").hidden = true;
   $("catalog").hidden = false;
   for (;;) {
-    const [c, m] = await Promise.all([api("/api/check"), api("/api/summary")]);
-    if (m.catalog_ready) break;
-    $("catalog-progress").textContent = c.task === "catalog" && c.total
-      ? `${c.completed}/${c.total}${c.eta_seconds ? ` · περίπου ${Math.max(1, Math.round(c.eta_seconds / 60))} λεπτά ακόμα` : ""}`
-      : c.running ? "Προετοιμασία…" : "Ο κατάλογος δεν έχει κατέβει ακόμα. Θα ξαναδοκιμάσει στην επόμενη εκκίνηση.";
+    try {
+      const [c, m] = await Promise.all([api("/api/check"), api("/api/summary")]);
+      if (m.catalog_ready) break;
+      $("catalog-progress").textContent = c.task === "catalog" && c.total
+        ? `${c.completed}/${c.total}${c.eta_seconds ? ` · περίπου ${Math.max(1, Math.round(c.eta_seconds / 60))} λεπτά ακόμα` : ""}`
+        : c.running ? "Προετοιμασία…" : "Ο κατάλογος δεν έχει κατέβει ακόμα. Θα ξαναδοκιμάσει στην επόμενη εκκίνηση.";
+    } catch {
+      $("catalog-progress").textContent = "Δεν φορτώθηκε η πρόοδος· ξαναδοκιμάζω…";
+    }
     await sleep(2000);
   }
   $("catalog").hidden = true;
@@ -302,7 +342,9 @@ async function boot() {
   try {
     if (!(await api("/api/summary")).catalog_ready) await catalogScreen();
     await load();
-    pollCheck();
+    const m = /^#game-(\d+)$/.exec(location.hash);
+    if (m) openPanel(+m[1], null, true);
+    pollCheck().catch(() => say("Δεν φορτώθηκε η κατάσταση του ελέγχου."));
   } catch {
     say("Δεν φορτώθηκε η συλλογή. Ξαναδοκίμασε σε λίγο.");
   }
@@ -310,10 +352,17 @@ async function boot() {
 
 // ---- wiring ----
 $("sort").value = sort in SORTS ? sort : "title";
-if (!(tab in TABS)) tab = "all";
+if (!(tab in TABS)) tab = "missing";
 $("search").addEventListener("input", () => renderList());
 $("sort").addEventListener("change", (e) => { sort = e.target.value; store.set("sort", sort); renderList(); });
-for (const b of document.querySelectorAll(".tab")) b.addEventListener("click", () => { tab = b.dataset.tab; store.set("tab", tab); renderList(); });
+for (const b of document.querySelectorAll(".tab")) b.addEventListener("click", () => { tab = b.dataset.tab; belowOnly = false; store.set("tab", tab); renderList(); });
+$("bar-below").addEventListener("click", () => { belowOnly = !belowOnly; renderList(); });
+window.addEventListener("popstate", () => {
+  pushed = false;
+  const m = /^#game-(\d+)$/.exec(location.hash);
+  if (m) { if (+m[1] !== openId) openPanel(+m[1], null, true); } else hidePanel();
+});
+
 for (const b of document.querySelectorAll(".range")) b.addEventListener("click", () => { rangeDays = +b.dataset.days; store.set("range", rangeDays); for (const o of document.querySelectorAll(".range")) o.setAttribute("aria-pressed", String(o === b)); renderChart(); });
 $("check").addEventListener("click", startCheck);
 $("p-close").addEventListener("click", closePanel);
@@ -325,6 +374,7 @@ $("p-more").addEventListener("click", () => { const open = $("p-desc").classList
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closePanel();
   const btn = document.activeElement;
+  if (e.key === "/" && !/^(INPUT|SELECT|TEXTAREA)$/.test(btn?.tagName)) { e.preventDefault(); $("search").focus(); }
   if ((e.key === "ArrowDown" || e.key === "ArrowUp") && btn?.classList.contains("open")) {
     const next = btn.closest("li")[e.key === "ArrowDown" ? "nextElementSibling" : "previousElementSibling"];
     if (next) { e.preventDefault(); next.querySelector(".open").focus(); }

@@ -173,11 +173,13 @@ def test_ai_test_reports_ok_and_provider_error(monkeypatch):
 
 
 def test_wizard_page_smoke(base_url):
-    sync_api = pytest.importorskip("playwright.sync_api")
+    sync_api = pytest.importorskip("playwright.sync_api")  # playwright is a runtime dependency; only Chromium can be missing
     with sync_api.sync_playwright() as p:
         try:
             browser = p.chromium.launch(headless=True)
         except Exception as exc:
+            if os.environ.get("SWITCH_REQUIRE_BROWSER"):  # CI: a missing browser is a failure, not a silent skip
+                raise
             pytest.skip(f"Chromium δεν ξεκινά: {type(exc).__name__}")
         page = browser.new_page()
         errors = []

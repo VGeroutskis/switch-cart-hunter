@@ -186,6 +186,16 @@ def test_first_run_starts_catalog(small_db, env_file, monkeypatch):
     assert calls == [1]
 
 
+def test_first_run_skips_catalog_the_scheduler_just_ran(small_db, env_file, monkeypatch):
+    conn = db.get_db_connection()
+    conn.execute("DELETE FROM games")
+    conn.commit()
+    conn.close()
+    db.set_meta_ts("last_catalog_run", 1_800_000_000.0)
+    monkeypatch.setattr(watcher, "run_catalog_scrape", lambda *a, **k: pytest.fail("must not run twice"))
+    server.start_first_run_catalog().join(5)
+
+
 def test_no_catalog_with_games_or_without_env(small_db, env_file, monkeypatch):
     monkeypatch.setattr(watcher, "run_catalog_scrape", lambda *a, **k: pytest.fail("must not run"))
     assert server.start_first_run_catalog() is None  # games exist

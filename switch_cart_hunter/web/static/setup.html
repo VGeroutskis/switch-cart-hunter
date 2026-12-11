@@ -75,6 +75,7 @@
     <ol>
       <li>Σταμάτα την εφαρμογή:<pre>docker compose stop</pre></li>
       <li>Στον υπολογιστή σου (εκτός container), από τον φάκελο του project:<pre>pipenv install
+pipenv run playwright install chromium
 SWITCH_DATA_DIR=./data pipenv run python -m switch_cart_hunter --profile-login</pre></li>
       <li>Ξεκίνα ξανά την εφαρμογή:<pre>docker compose start</pre></li>
     </ol>

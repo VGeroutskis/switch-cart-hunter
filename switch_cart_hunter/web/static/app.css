@@ -23,6 +23,10 @@ input,select{background:var(--bg);border:1px solid var(--line2);border-radius:8p
 .chip{background:var(--card);border-radius:8px;padding:6px 10px}
 .chip.good{background:#13301f;border:1px solid #1f6b3a;color:var(--text)}
 .chip.good b{color:var(--good)}
+.chip{border:1px solid transparent}
+.chip.good[aria-pressed=true]{border-color:var(--good)}
+.trend.good{color:var(--good)}.trend.bad{color:#f87171}
+#p-facts{margin:6px 0}
 .actions{margin-left:auto;display:flex;gap:6px}
 #search{flex:1;min-width:200px}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
@@ -67,12 +71,14 @@ input,select{background:var(--bg);border:1px solid var(--line2);border-radius:8p
 .price-row{display:grid;grid-template-columns:1fr 84px 26px;gap:8px;font-size:13px;padding:2px 0}
 .price-row .price{text-align:right}
 .price-row a{color:#60a5fa;text-decoration:none}
-@media (min-width:701px){body.panel-open{padding-right:min(46%,560px)}}
-@media (max-width:700px){
+@media (min-width:761px){body.panel-open{padding-right:min(46%,560px)}}
+@media (max-width:760px){
   #top{position:static}
+  .bar:not(.filters){flex-wrap:nowrap;overflow-x:auto}
+  .bar:not(.filters)>*{flex:none;white-space:nowrap}
+  .actions{margin-left:0}
   #panel{width:100%;min-width:0;border-left:0}
   .open{grid-template-columns:84px 1fr 70px 70px;gap:6px}
   .open img,.noimg{width:84px;height:48px}
-  .actions{margin-left:0}
   #list{padding:8px}
 }

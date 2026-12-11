@@ -256,7 +256,8 @@ def start_first_run_catalog() -> threading.Thread | None:
     def run():
         try:
             with run_lock(wait_seconds=7200):
-                watcher.run_catalog_scrape()
+                if not db.get_meta_ts("last_catalog_run"):  # the scheduler's catch-up run may have just downloaded it
+                    watcher.run_catalog_scrape()
         except Exception as exc:
             print(f"[Catalog] Απέτυχε: {type(exc).__name__}")
         finally:
