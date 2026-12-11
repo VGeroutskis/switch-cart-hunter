@@ -34,7 +34,7 @@
 ## Γρήγορη εκκίνηση με Docker
 
 ```bash
-git clone https://github.com/VGeroutskis/switch-cart-hunter.git
+git clone https://github.com/vgeroutskis/switch-cart-hunter.git
 cd switch-cart-hunter
 mkdir -p data
 docker compose up -d
@@ -54,7 +54,7 @@ docker compose up -d
 ## Εκτέλεση χωρίς Docker (Linux)
 
 ```bash
-git clone https://github.com/VGeroutskis/switch-cart-hunter.git
+git clone https://github.com/vgeroutskis/switch-cart-hunter.git
 cd switch-cart-hunter
 pipenv install
 pipenv run playwright install chromium
