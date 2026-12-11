@@ -8,6 +8,7 @@ import pytest
 
 from switch_cart_hunter import db, state
 from switch_cart_hunter.runlock import run_lock
+from switch_cart_hunter.web import queries
 from switch_cart_hunter.web.server import CollectionHandler
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -138,6 +139,7 @@ def test_set_target_and_watch(small_db, open_page, serve):
 
 
 def test_owned_toggle_on_the_card(small_db, open_page, serve):
+    queries.update_game(2, None, 50, True)  # watched with a target: un-owning must not fall back to "wanted"
     page, errors = open_page()
     page.click("#tab-all")
     own = "#list li:has-text('Game Two') .own"
@@ -148,7 +150,8 @@ def test_owned_toggle_on_the_card(small_db, open_page, serve):
     page.wait_for_selector(f"{own}[aria-pressed=true]")
     with page.expect_response(lambda r: r.request.method == "POST"):
         page.click(own)
-    assert api(serve, "/api/games/2")["status"] == "none"
+    detail = api(serve, "/api/games/2")
+    assert detail["status"] == "none" and detail["target_price"] is None
     assert errors == []
 
 
